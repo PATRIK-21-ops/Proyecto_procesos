@@ -476,7 +476,7 @@
 
       <section class="panel leaderboard-panel">
         <div class="ranking-toolbar">
-          <div><p class="eyebrow">CLASIFICACIÓN OFICIAL (&gt; 0 PTS)</p><h2>MEJORES PUNTUACIONES</h2></div>
+          <div><p class="eyebrow">RANKING COMUNITARIO (&gt; 0 PTS)</p><h2>MEJORES PUNTUACIONES</h2></div>
           <div class="ranking-tabs" role="tablist" aria-label="Filtrar ranking por periodo">
             <button class="rank-tab-btn" type="button" data-ranking-period="day">Hoy</button>
             <button class="rank-tab-btn" type="button" data-ranking-period="week">Semana</button>
@@ -649,7 +649,7 @@
             <button class="rank-tab-btn" type="button" data-ranking-period="week">Semana</button>
             <button class="rank-tab-btn active" type="button" data-ranking-period="all">Histórico</button>
           </div>
-          <span class="privacy-banner">🏷️ Ranking público por Nickname</span>
+          <span class="privacy-banner">🏷️ Ranking comunitario por Nickname · El servidor valida sesión de partida y límites verosímiles (motor en cliente, no torneo competitivo)</span>
         </div>
         <div id="ranking-viewer-status" class="viewer-rank-banner hidden"></div>
         <div id="ranking-leaderboard" class="leaderboard-empty">Cargando mejores marcas de Slayer…</div>
@@ -746,6 +746,7 @@
       <div class="section-heading"><div><button class="button button-ghost button-small back-nav-btn" type="button" style="margin-bottom:0.65rem;">← VOLVER</button><p class="eyebrow">PERSONNEL FILE // 03</p><h2>MI CUENTA</h2></div><span class="micro-tag" id="profile-role">USER</span></div>
       <div class="profile-grid"><div class="panel profile-card"><div class="avatar-block">☠</div><p class="eyebrow">IDENTIDAD DE SLAYER</p><h3 id="profile-nickname-display">SLAYER</h3><div class="data-line"><span>EMAIL</span><strong id="profile-email">—</strong></div><div class="data-line"><span>ROL</span><strong id="profile-role-text">USER</strong></div><div class="data-line"><span>ESTADO</span><strong id="profile-status">ACTIVE</strong></div><div class="data-line"><span>REGISTRO</span><strong id="profile-created">—</strong></div><form id="profile-nickname-form" class="profile-nickname-form"><label for="profile-nickname-input">NICKNAME EN RANKING</label><div class="nickname-inline-row"><input id="profile-nickname-input" type="text" required minlength="2" maxlength="24" placeholder="Tu nickname"><button class="button button-secondary button-small" type="submit">GUARDAR</button></div></form><button id="logout-button" class="button button-secondary button-wide" type="button">CERRAR SESIÓN</button><button id="delete-account-button" class="button button-danger button-wide" type="button">ELIMINAR MI CUENTA</button></div>
         <div class="panel"><div class="section-heading"><div><p class="eyebrow">COMBAT RECORD</p><h2>MIS MEJORES RESULTADOS</h2></div></div><div id="profile-leaderboard" class="leaderboard-empty">Juega una partida para comenzar tu historial.</div></div></div>
+      <div class="panel profile-stats-panel" aria-labelledby="profile-stats-title"><div class="section-heading"><div><p class="eyebrow">SERVICE RECORD // ESTADÍSTICAS</p><h2 id="profile-stats-title">MI PROGRESIÓN</h2></div><span class="micro-tag" id="profile-streak-tag">RACHA 0 DÍAS</span></div><div id="profile-stats-grid" class="profile-stats-grid"></div><p class="eyebrow profile-trend-title">ÚLTIMAS PARTIDAS (PUNTOS) · <span class="profile-trend-legend">ÁMBAR = DESAFÍO DIARIO</span></p><div id="profile-trend" class="profile-trend leaderboard-empty">Juega una partida para ver tu progresión.</div></div>
     </section>
 
     <section id="view-admin" class="view admin-layout hidden">

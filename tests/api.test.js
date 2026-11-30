@@ -6,6 +6,7 @@ import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.
 import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
 import { UserService } from '../src/services/userService.js';
 import { ScoreService } from '../src/services/scoreService.js';
+import { ChallengeService } from '../src/services/challengeService.js';
 
 let app, repo, userService, admin, user;
 const logger = pino({ level: 'silent' });
@@ -173,4 +174,128 @@ describe('API HTTP', () => {
   expect(res.status).toBe(302);
   expect(res.headers.location).toContain('accounts.google.com/o/oauth2/v2/auth');
 });
+
+  it('ordena GET /api/scores/top comparando la mejor partida de cada jugador y no el mínimo global de sus duraciones', async () => {
+    await userService.register({ email: 'playerb@hellfall.test', password: USER_PASSWORD });
+
+    const agentA = request.agent(app);
+    await login(agentA, 'player@hellfall.test', USER_PASSWORD);
+    const csrfA = (await agentA.get('/api/auth/me')).body.csrfToken;
+    await agentA.post('/api/scores').set('X-CSRF-Token', csrfA).send({ kills: 50, bonusPoints: 0, durationMs: 300000, sector: 5, nickname: 'JugadorA' });
+    await agentA.post('/api/scores').set('X-CSRF-Token', csrfA).send({ kills: 30, bonusPoints: 0, durationMs: 20000, sector: 2, nickname: 'JugadorA' });
+
+    const agentB = request.agent(app);
+    await login(agentB, 'playerb@hellfall.test', USER_PASSWORD);
+    const csrfB = (await agentB.get('/api/auth/me')).body.csrfToken;
+    await agentB.post('/api/scores').set('X-CSRF-Token', csrfB).send({ kills: 50, bonusPoints: 0, durationMs: 100000, sector: 6, nickname: 'JugadorB' });
+
+    const topRes = await request(app).get('/api/scores/top');
+    expect(topRes.status).toBe(200);
+    expect(topRes.body.scores).toHaveLength(2);
+    expect(topRes.body.scores[0]).toMatchObject({ nickname: 'JugadorB', points: 5000, durationMs: 100000 });
+    expect(topRes.body.scores[1]).toMatchObject({ nickname: 'JugadorA', points: 5000, durationMs: 300000 });
+  });
+
+  it('rechaza payloads manipulados en POST /api/scores y exige sesión de partida válida cuando requireMatchToken está activo', async () => {
+    const agent = request.agent(app);
+    await login(agent, 'player@hellfall.test', USER_PASSWORD);
+    const me = await agent.get('/api/auth/me');
+
+    const forged = await agent
+      .post('/api/scores')
+      .set('X-CSRF-Token', me.body.csrfToken)
+      .send({ kills: 50000, durationMs: 60000, bonusPoints: 0, sector: 1 });
+    expect(forged.status).toBe(400);
+    expect(forged.body.error.code).toBe('IMPLAUSIBLE_SCORE');
+
+    let strictClockMs = 1_700_000_000_000;
+    const strictUserRepo = new UserRepositoryMemory();
+    const strictUserService = new UserService(strictUserRepo, { bcryptRounds: 4 });
+    const strictScoreRepo = new ScoreRepositoryMemory(strictUserRepo);
+    const strictChallengeService = new ChallengeService({ secret: 'unit-test-session-secret-long-enough' });
+    const strictScoreService = new ScoreService(strictScoreRepo, {
+      challengeService: strictChallengeService,
+      sessionSecret: 'unit-test-session-secret-long-enough',
+      requireMatchToken: true,
+      now: () => strictClockMs
+    });
+    const strictApp = createApp({
+      userService: strictUserService,
+      scoreService: strictScoreService,
+      challengeService: strictChallengeService,
+      sessionSecret: 'unit-test-session-secret-long-enough',
+      production: false,
+      logger
+    });
+    await strictUserService.register({ email: 'strict@hellfall.test', password: USER_PASSWORD });
+
+    const strictAgent = request.agent(strictApp);
+    await login(strictAgent, 'strict@hellfall.test', USER_PASSWORD);
+    const strictMe = await strictAgent.get('/api/auth/me');
+
+    const withoutToken = await strictAgent
+      .post('/api/scores')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ kills: 5, durationMs: 10000, bonusPoints: 0, sector: 1 });
+    expect(withoutToken.status).toBe(400);
+    expect(withoutToken.body.error.code).toBe('MATCH_TOKEN_REQUIRED');
+
+    const sessionRes = await strictAgent
+      .post('/api/scores/session')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ isDaily: false });
+    expect(sessionRes.status).toBe(201);
+    const { matchToken } = sessionRes.body;
+
+    const tooFast = await strictAgent
+      .post('/api/scores')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ kills: 5, durationMs: 30000, bonusPoints: 0, sector: 1, matchToken });
+    expect(tooFast.status).toBe(400);
+    expect(tooFast.body.error.code).toBe('IMPLAUSIBLE_SCORE');
+
+    strictClockMs += 31_000;
+    const valid = await strictAgent
+      .post('/api/scores')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ kills: 5, durationMs: 30000, bonusPoints: 0, sector: 1, matchToken });
+    expect(valid.status).toBe(201);
+
+    const replay = await strictAgent
+      .post('/api/scores')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ kills: 5, durationMs: 30000, bonusPoints: 0, sector: 1, matchToken });
+    expect(replay.status).toBe(400);
+    expect(replay.body.error.code).toBe('MATCH_TOKEN_REPLAYED');
+
+    // Impide convertir una sesión normal en desafío diario y permite el flujo diario válido
+    const normalSession = await strictAgent
+      .post('/api/scores/session')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ isDaily: false });
+    const todayChallenge = (await strictAgent.get('/api/challenge/today')).body;
+    strictClockMs += 15_000;
+    const forgedDaily = await strictAgent
+      .post('/api/scores')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ kills: 5, durationMs: 12000, bonusPoints: 0, sector: 1, dailyChallenge: todayChallenge, matchToken: normalSession.body.matchToken });
+    expect(forgedDaily.status).toBe(400);
+    expect(forgedDaily.body.error.code).toBe('MATCH_MODE_MISMATCH');
+
+    const dailySession = await strictAgent
+      .post('/api/scores/session')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ isDaily: true });
+    strictClockMs += 15_000;
+    const validDaily = await strictAgent
+      .post('/api/scores')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ kills: 5, durationMs: 12000, bonusPoints: 0, sector: 2, dailyChallenge: todayChallenge, matchToken: dailySession.body.matchToken });
+    expect(validDaily.status).toBe(201);
+    expect(validDaily.body.score.isDaily).toBe(true);
+
+    const statsRes = await strictAgent.get('/api/scores/mine/stats');
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body.stats).toMatchObject({ matchesPlayed: 2, dailyMatches: 1, maxSector: 2 });
+  });
 });

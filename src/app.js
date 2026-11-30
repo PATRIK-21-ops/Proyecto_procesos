@@ -70,7 +70,7 @@ export function createApp({ userService, scoreService, challengeService, session
 
   app.use('/api/auth', authRoutes({ userService, logger, cookieName }));
   app.use('/api/users', userRoutes({ userService, logger, cookieName }));
-  app.use('/api/scores', scoreRoutes({ userService, scoreService, logger }));
+  app.use('/api/scores', scoreRoutes({ userService, scoreService, sessionSecret, logger }));
   app.use('/api/challenge', challengeRoutes({ challengeService: desafio }));
   app.use('/static', express.static(publicDir, { index: false, maxAge: production ? '1h' : 0 }));
   app.use(express.static(publicDir, { index: 'index.html', maxAge: production ? '1h' : 0 }));

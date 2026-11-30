@@ -3,17 +3,20 @@ import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.
 import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
 import { UserService } from '../src/services/userService.js';
 import { ScoreService, formatPublicAlias } from '../src/services/scoreService.js';
+import { ChallengeService } from '../src/services/challengeService.js';
 import { loadConfig } from '../src/config/env.js';
 
 let userService;
 let scoreService;
 let actor;
+let challengeService;
 
 beforeEach(async () => {
   const userRepo = new UserRepositoryMemory();
   userService = new UserService(userRepo, { bcryptRounds: 4 });
   const scoreRepo = new ScoreRepositoryMemory(userRepo);
-  scoreService = new ScoreService(scoreRepo);
+  challengeService = new ChallengeService({ secret: 'unit-test-challenge-secret' });
+  scoreService = new ScoreService(scoreRepo, { challengeService });
   const created = await userService.register({ email: 'slayer@test.local', password: 'marine-password-123' });
   actor = { id: created.id, role: 'user' };
 });
@@ -58,7 +61,7 @@ describe('ScoreService, nicknames y configuración de límite de bajas', () => {
     expect(await scoreService.top(10)).toHaveLength(0);
 
     await scoreService.submit(actor, { kills: 10, durationMs: 20000, sector: 5, nickname: 'SlayerAlfa' });
-    await scoreService.submit({ id: rival.id, role: 'user' }, { kills: 25, durationMs: 30000, sector: 9, nickname: 'RivalTop', isDaily: true });
+    await scoreService.submit({ id: rival.id, role: 'user' }, { kills: 25, durationMs: 30000, sector: 9, nickname: 'RivalTop', dailyChallenge: challengeService.today() });
 
     const summary = await scoreService.rankingSummary({ limit: 10, period: 'day', viewerUserId: actor.id });
     expect(summary.scores).toHaveLength(2);
@@ -96,5 +99,52 @@ describe('ScoreService, nicknames y configuración de límite de bajas', () => {
       .rejects.toMatchObject({ status: 400, code: 'INVALID_KILLS' });
     await expect(scoreService.submit(actor, { kills: 1000000, durationMs: 10000 }))
       .rejects.toMatchObject({ status: 400, code: 'INVALID_KILLS' });
+  });
+
+  it('rechaza envíos inverosímiles como 50000 bajas en 60s o sectores imposibles por duración', async () => {
+    await expect(scoreService.submit(actor, { kills: 50000, durationMs: 60000, bonusPoints: 0, sector: 1 }))
+      .rejects.toMatchObject({ status: 400, code: 'IMPLAUSIBLE_SCORE' });
+    await expect(scoreService.submit(actor, { kills: 50000, durationMs: 86400000, bonusPoints: 0, sector: 1 }))
+      .rejects.toMatchObject({ status: 400, code: 'IMPLAUSIBLE_SCORE' });
+    await expect(scoreService.submit(actor, { kills: 10, durationMs: 4000, bonusPoints: 0, sector: 8 }))
+      .rejects.toMatchObject({ status: 400, code: 'IMPLAUSIBLE_SCORE' });
+  });
+
+  it('valida tokens de sesión de partida firmados, impide manipular duración y bloquea reenvíos', async () => {
+    let clockMs = 1_700_000_000_000;
+    const userRepo = new UserRepositoryMemory();
+    const scoreRepo = new ScoreRepositoryMemory(userRepo);
+    const localUsers = new UserService(userRepo, { bcryptRounds: 4 });
+    const strictScores = new ScoreService(scoreRepo, {
+      sessionSecret: 'strict-test-secret-long-enough-for-hmac',
+      requireMatchToken: true,
+      now: () => clockMs
+    });
+
+    const u1 = await localUsers.register({ email: 'strict1@test.local', password: 'marine-password-123' });
+    const u2 = await localUsers.register({ email: 'strict2@test.local', password: 'marine-password-123' });
+
+    await expect(strictScores.submit({ id: u1.id }, { kills: 20, durationMs: 60000, sector: 2 }))
+      .rejects.toMatchObject({ status: 400, code: 'MATCH_TOKEN_REQUIRED' });
+
+    const { matchToken } = strictScores.issueMatchSession({ id: u1.id }, { isDaily: false });
+    await expect(strictScores.submit({ id: u1.id }, { kills: 20, durationMs: 60000, sector: 2, matchToken: `${matchToken}tampered` }))
+      .rejects.toMatchObject({ status: 400, code: 'INVALID_MATCH_TOKEN' });
+    await expect(strictScores.submit({ id: u2.id }, { kills: 20, durationMs: 60000, sector: 2, matchToken }))
+      .rejects.toMatchObject({ status: 400, code: 'INVALID_MATCH_TOKEN' });
+
+    clockMs += 10_000;
+    await expect(strictScores.submit({ id: u1.id }, { kills: 20, durationMs: 60000, sector: 2, matchToken }))
+      .rejects.toMatchObject({ status: 400, code: 'IMPLAUSIBLE_SCORE' });
+
+    clockMs += 55_000;
+    await expect(strictScores.submit({ id: u1.id }, { kills: 20, durationMs: 60000, sector: 2, isDaily: true, matchToken }))
+      .rejects.toMatchObject({ status: 400, code: 'MATCH_MODE_MISMATCH' });
+
+    const saved = await strictScores.submit({ id: u1.id }, { kills: 20, durationMs: 60000, sector: 2, isDaily: false, matchToken });
+    expect(saved.points).toBe(2000);
+
+    await expect(strictScores.submit({ id: u1.id }, { kills: 20, durationMs: 60000, sector: 2, isDaily: false, matchToken }))
+      .rejects.toMatchObject({ status: 400, code: 'MATCH_TOKEN_REPLAYED' });
   });
 });

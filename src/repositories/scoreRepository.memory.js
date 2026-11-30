@@ -50,6 +50,14 @@ export class ScoreRepositoryMemory {
     const todayMadrid = MADRID_DATE_FMT.format(new Date());
     const weekAgoMs = Date.now() - 7 * 86400 * 1000;
 
+    const compareScores = (a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      if (a.durationMs !== b.durationMs) return a.durationMs - b.durationMs;
+      const timeA = Date.parse(a.createdAt || 0) || 0;
+      const timeB = Date.parse(b.createdAt || 0) || 0;
+      return timeA - timeB;
+    };
+
     const users = await this.userRepository.list();
     const byId = new Map(users.map((user) => [user.id, user]));
     const best = new Map();
@@ -65,7 +73,7 @@ export class ScoreRepositoryMemory {
       const user = byId.get(score.userId);
       if (!user || user.status === 'deleted') continue;
       const current = best.get(score.userId);
-      if (!current || score.points > current.points || (score.points === current.points && score.durationMs < current.durationMs)) {
+      if (!current || compareScores(score, current) < 0) {
         best.set(score.userId, {
           userId: user.id,
           nickname: user.nickname || score.nickname || null,
@@ -78,7 +86,34 @@ export class ScoreRepositoryMemory {
         });
       }
     }
-    return [...best.values()].sort((a, b) => b.points - a.points || a.durationMs - b.durationMs).slice(0, safeLimit);
+    return [...best.values()].sort(compareScores).slice(0, safeLimit);
+  }
+
+  async personalStats(userId, { recentLimit = 10 } = {}) {
+    const user = await this.userRepository.findById(userId);
+    const own = (!user || user.status === 'deleted') ? [] : this.scores.filter((score) => score.userId === userId);
+    const days = new Set(own.map((score) => MADRID_DATE_FMT.format(new Date(score.createdAt))));
+    const chronological = own
+      .map((score, index) => ({ score, index }))
+      .sort((a, b) => Date.parse(a.score.createdAt) - Date.parse(b.score.createdAt) || a.index - b.index)
+      .map(({ score }) => score);
+    return {
+      matchesPlayed: own.length,
+      totalKills: own.reduce((acc, s) => acc + (s.kills || 0), 0),
+      totalPoints: own.reduce((acc, s) => acc + (s.points || 0), 0),
+      bestPoints: own.reduce((max, s) => Math.max(max, s.points || 0), 0),
+      maxSector: own.reduce((max, s) => Math.max(max, s.sector || 1), 0),
+      totalDurationMs: own.reduce((acc, s) => acc + (s.durationMs || 0), 0),
+      dailyMatches: own.filter((s) => s.isDaily).length, // isDaily lo decide el servidor al guardar (ScoreService)
+      playedDays: [...days].sort(),
+      recent: chronological.slice(-recentLimit).map((s) => ({
+        points: s.points,
+        kills: s.kills,
+        sector: s.sector || 1,
+        isDaily: Boolean(s.isDaily),
+        createdAt: s.createdAt
+      }))
+    };
   }
 
   async stats() {
