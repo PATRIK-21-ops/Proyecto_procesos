@@ -6,6 +6,7 @@ import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.
 import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
 import { UserService } from '../src/services/userService.js';
 import { ScoreService } from '../src/services/scoreService.js';
+import { ChallengeService } from '../src/services/challengeService.js';
 
 let app, repo, userService, admin, user;
 const logger = pino({ level: 'silent' });
@@ -211,7 +212,9 @@ describe('API HTTP', () => {
     const strictUserRepo = new UserRepositoryMemory();
     const strictUserService = new UserService(strictUserRepo, { bcryptRounds: 4 });
     const strictScoreRepo = new ScoreRepositoryMemory(strictUserRepo);
+    const strictChallengeService = new ChallengeService({ secret: 'unit-test-session-secret-long-enough' });
     const strictScoreService = new ScoreService(strictScoreRepo, {
+      challengeService: strictChallengeService,
       sessionSecret: 'unit-test-session-secret-long-enough',
       requireMatchToken: true,
       now: () => strictClockMs
@@ -219,6 +222,7 @@ describe('API HTTP', () => {
     const strictApp = createApp({
       userService: strictUserService,
       scoreService: strictScoreService,
+      challengeService: strictChallengeService,
       sessionSecret: 'unit-test-session-secret-long-enough',
       production: false,
       logger
@@ -263,5 +267,35 @@ describe('API HTTP', () => {
       .send({ kills: 5, durationMs: 30000, bonusPoints: 0, sector: 1, matchToken });
     expect(replay.status).toBe(400);
     expect(replay.body.error.code).toBe('MATCH_TOKEN_REPLAYED');
+
+    // Impide convertir una sesión normal en desafío diario y permite el flujo diario válido
+    const normalSession = await strictAgent
+      .post('/api/scores/session')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ isDaily: false });
+    const todayChallenge = (await strictAgent.get('/api/challenge/today')).body;
+    strictClockMs += 15_000;
+    const forgedDaily = await strictAgent
+      .post('/api/scores')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ kills: 5, durationMs: 12000, bonusPoints: 0, sector: 1, dailyChallenge: todayChallenge, matchToken: normalSession.body.matchToken });
+    expect(forgedDaily.status).toBe(400);
+    expect(forgedDaily.body.error.code).toBe('MATCH_MODE_MISMATCH');
+
+    const dailySession = await strictAgent
+      .post('/api/scores/session')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ isDaily: true });
+    strictClockMs += 15_000;
+    const validDaily = await strictAgent
+      .post('/api/scores')
+      .set('X-CSRF-Token', strictMe.body.csrfToken)
+      .send({ kills: 5, durationMs: 12000, bonusPoints: 0, sector: 2, dailyChallenge: todayChallenge, matchToken: dailySession.body.matchToken });
+    expect(validDaily.status).toBe(201);
+    expect(validDaily.body.score.isDaily).toBe(true);
+
+    const statsRes = await strictAgent.get('/api/scores/mine/stats');
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body.stats).toMatchObject({ matchesPlayed: 2, dailyMatches: 1, maxSector: 2 });
   });
 });

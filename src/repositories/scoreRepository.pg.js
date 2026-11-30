@@ -117,6 +117,78 @@ export class ScoreRepositoryPg {
     }));
   }
 
+  async personalStats(userId, { recentLimit = 10 } = {}) {
+    const activeFilter = `s.user_id = $1 AND u.status <> 'deleted'`;
+    // Las consultas leen la misma foto de la base de datos (REPEATABLE READ): si entra una partida
+    // a mitad, no aparece en unas cifras sí y en otras no.
+    const client = await this.pool.connect();
+    let totals;
+    let recent;
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      // Totales y días jugados en una sola pasada: se agrupa primero por día (hora de España)
+      // y luego se suman los grupos, en vez de recorrer el historial dos veces.
+      totals = await client.query(
+        `WITH per_day AS (
+           SELECT TO_CHAR(s.created_at AT TIME ZONE 'Europe/Madrid', 'YYYY-MM-DD') AS day,
+                  COUNT(*)::int AS matches,
+                  SUM(s.kills)::bigint AS kills,
+                  SUM(s.points)::bigint AS points,
+                  MAX(s.points)::int AS best_points,
+                  MAX(s.sector)::int AS max_sector,
+                  SUM(s.duration_ms)::bigint AS duration_ms,
+                  COUNT(*) FILTER (WHERE s.is_daily)::int AS daily_matches
+           FROM scores s JOIN users u ON u.id = s.user_id
+           WHERE ${activeFilter}
+           GROUP BY 1
+         )
+         SELECT COALESCE(SUM(matches), 0)::int AS matches_played,
+                COALESCE(SUM(kills), 0)::bigint AS total_kills,
+                COALESCE(SUM(points), 0)::bigint AS total_points,
+                COALESCE(MAX(best_points), 0)::int AS best_points,
+                COALESCE(MAX(max_sector), 0)::int AS max_sector,
+                COALESCE(SUM(duration_ms), 0)::bigint AS total_duration_ms,
+                COALESCE(SUM(daily_matches), 0)::int AS daily_matches,
+                COALESCE(ARRAY_AGG(day ORDER BY day), '{}') AS played_days
+         FROM per_day`,
+        [userId]
+      );
+      // Usa el índice (user_id, created_at DESC): no hace falta ordenar todo el historial del jugador
+      recent = await client.query(
+        `SELECT s.points, s.kills, s.sector, s.is_daily, s.created_at
+         FROM scores s JOIN users u ON u.id = s.user_id
+         WHERE ${activeFilter}
+         ORDER BY s.created_at DESC
+         LIMIT $2`,
+        [userId, recentLimit]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    const row = totals.rows[0] || {};
+    return {
+      matchesPlayed: row.matches_played || 0,
+      totalKills: Number(row.total_kills || 0),
+      totalPoints: Number(row.total_points || 0),
+      bestPoints: row.best_points || 0,
+      maxSector: row.max_sector || 0,
+      totalDurationMs: Number(row.total_duration_ms || 0),
+      dailyMatches: row.daily_matches || 0,
+      playedDays: row.played_days || [],
+      recent: recent.rows.reverse().map((r) => ({
+        points: r.points,
+        kills: r.kills,
+        sector: r.sector || 1,
+        isDaily: Boolean(r.is_daily),
+        createdAt: r.created_at?.toISOString?.() ?? r.created_at
+      }))
+    };
+  }
+
   async stats() {
     const { rows } = await this.pool.query(
       `SELECT

@@ -14,6 +14,7 @@ import { ScoreRepositoryMemory } from './repositories/scoreRepository.memory.js'
 import { ScoreRepositoryPg } from './repositories/scoreRepository.pg.js';
 import { UserService } from './services/userService.js';
 import { ScoreService } from './services/scoreService.js';
+import { ChallengeService } from './services/challengeService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const config = loadConfig();
@@ -44,8 +45,11 @@ async function main() {
   }
 
   const userService = new UserService(userRepository);
+  // El mismo servicio firma la semilla del día y valida las partidas diarias al guardarlas
+  const challengeService = new ChallengeService({ secret: config.sessionSecret });
   const scoreService = new ScoreService(scoreRepository, {
     maxKills: config.maxScoreKills,
+    challengeService,
     sessionSecret: config.sessionSecret,
     requireMatchToken: true
   });
@@ -59,6 +63,7 @@ async function main() {
   const app = createApp({
     userService,
     scoreService,
+    challengeService,
     sessionStore,
     sessionSecret: config.sessionSecret,
     production: config.production,

@@ -15,8 +15,9 @@ const LEGAL_TABS = ['aviso', 'privacidad', 'cookies', 'contacto'];
 let activeView = 'home';
 let activeLoreTab = 'origin';
 let activeRankingPeriod = 'all';
-let activeDailyRun = false;
 let activeMatchToken = null;
+let activeDailyChallenge = null; // { date, seed } del desafío en curso; null en partida normal
+let profileLoadId = 0;           // descarta respuestas de cargas de perfil antiguas
 let cachedDailyChallenge = null;
 let pendingMatchResult = null;
 let heroArtMode = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'svg' : 'demo';
@@ -216,6 +217,9 @@ function syncNicknameUI(nickname = '') {
 
 function setCurrentUser(user) {
   currentUser = user || null;
+  profileLoadId += 1;
+  activeMatchToken = null;
+  activeDailyChallenge = null;
 
   syncNicknameUI(currentUser?.nickname || '');
 
@@ -401,6 +405,11 @@ async function loadDailyChallengeHome() {
 
 async function renderProfile() {
   if (!currentUser) return showView('login');
+  // Si se solapan dos cargas (o cambia la cuenta), solo pinta la última y solo si sigue siendo el mismo usuario
+  const loadId = ++profileLoadId;
+  const userId = currentUser.id;
+  const isCurrentLoad = () => loadId === profileLoadId && currentUser?.id === userId;
+  resetProfileStats();
   syncNicknameUI(currentUser.nickname || '');
   $('#profile-email').textContent = currentUser.email;
   $('#profile-role').textContent = currentUser.role.toUpperCase();
@@ -409,10 +418,92 @@ async function renderProfile() {
   $('#profile-created').textContent = formatDate(currentUser.createdAt);
   try {
     const { scores } = await api.myScores();
+    if (!isCurrentLoad()) return;
     renderLeaderboard($('#profile-leaderboard'), scores, { personal: true });
     const best = scores.reduce((max, score) => Math.max(max, score.points || 0), 0);
     $('#personal-best').textContent = `${best} PTS`;
   } catch (error) { showApiError(error); }
+  try {
+    const { stats } = await api.myStats();
+    if (!isCurrentLoad()) return;
+    renderProfileStats(stats);
+  } catch (error) { if (isCurrentLoad()) showApiError(error); }
+}
+
+// Vacía el panel de progresión para que no se vean datos de otra cuenta mientras carga (o si falla)
+function resetProfileStats() {
+  const grid = $('#profile-stats-grid');
+  const trend = $('#profile-trend');
+  const streakTag = $('#profile-streak-tag');
+  if (grid) grid.replaceChildren();
+  if (trend) {
+    trend.replaceChildren();
+    trend.classList.add('leaderboard-empty');
+    trend.textContent = 'Cargando progresión…';
+  }
+  if (streakTag) streakTag.textContent = 'RACHA — DÍAS';
+}
+
+function formatPlayTime(ms) {
+  const totalMinutes = Math.floor((ms || 0) / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) return `${hours} h ${minutes} min`;
+  if (totalMinutes > 0) return `${minutes} min`;
+  return `${Math.floor((ms || 0) / 1000)} s`;
+}
+
+function renderProfileStats(stats = {}) {
+  const grid = $('#profile-stats-grid');
+  const trend = $('#profile-trend');
+  const streakTag = $('#profile-streak-tag');
+  if (!grid || !trend) return;
+  const current = stats.currentStreak || 0;
+  if (streakTag) streakTag.textContent = `RACHA ${current} ${current === 1 ? 'DÍA' : 'DÍAS'}`;
+
+  const items = [
+    ['PARTIDAS', stats.matchesPlayed || 0],
+    ['BAJAS TOTALES', stats.totalKills || 0],
+    ['MEJOR PUNTUACIÓN', `${stats.bestPoints || 0} PTS`],
+    ['MEDIA / PARTIDA', `${stats.averagePoints || 0} PTS`],
+    ['SECTOR MÁXIMO', stats.maxSector ? `S${String(stats.maxSector).padStart(2, '0')}` : '—'],
+    ['TIEMPO EN COMBATE', formatPlayTime(stats.totalDurationMs)],
+    ['DESAFÍOS DIARIOS', stats.dailyMatches || 0],
+    ['MEJOR RACHA', `${stats.bestStreak || 0} ${(stats.bestStreak || 0) === 1 ? 'DÍA' : 'DÍAS'}`]
+  ];
+  grid.replaceChildren(...items.map(([label, value]) => {
+    const chip = document.createElement('div');
+    chip.className = 'profile-stat-chip';
+    const span = document.createElement('span');
+    span.textContent = label;
+    const strong = document.createElement('strong');
+    strong.textContent = String(value);
+    chip.append(span, strong);
+    return chip;
+  }));
+
+  const recent = Array.isArray(stats.recent) ? stats.recent : [];
+  trend.replaceChildren();
+  if (!recent.length) {
+    trend.classList.add('leaderboard-empty');
+    trend.textContent = 'Juega una partida para ver tu progresión.';
+    return;
+  }
+  trend.classList.remove('leaderboard-empty');
+  const maxPoints = Math.max(1, ...recent.map((r) => r.points || 0));
+  recent.forEach((match) => {
+    const col = document.createElement('div');
+    // isDaily viene del servidor, que lo valida contra el reto del día al guardar la partida
+    col.className = `profile-trend-col${match.isDaily ? ' is-daily' : ''}`;
+    col.title = `${match.points || 0} pts · ${match.kills || 0} bajas · S${String(match.sector || 1).padStart(2, '0')} · ${formatDate(match.createdAt)}${match.isDaily ? ' · Desafío diario' : ''}`;
+    const value = document.createElement('small');
+    value.textContent = String(match.points || 0);
+    const bar = document.createElement('div');
+    bar.className = 'profile-trend-bar';
+    bar.style.height = `${Math.max(4, Math.round(((match.points || 0) / maxPoints) * 100))}%`;
+    col.append(value, bar);
+    trend.append(col);
+  });
 }
 
 async function loadAdminUsers() {
@@ -576,6 +667,7 @@ function showMetalMenu() {
   if (game?.isFullscreenActive?.()) game.exitFullscreenClean();
   pendingMatchResult = null;
   activeMatchToken = null;
+  activeDailyChallenge = null;
   syncNicknameUI(currentUser?.nickname || '');
   $('#game-status').textContent = 'SLAYER READY';
   $('#game-status-text').textContent = `Slayer listo: ${currentUser?.nickname || 'SLAYER'}`;
@@ -614,7 +706,7 @@ async function startGame({ challenge = null } = {}) {
   stopMetalMenuEffects();
   pendingMatchResult = null;
   activeMatchToken = matchSession?.matchToken || null;
-  activeDailyRun = Boolean(challenge);
+  activeDailyChallenge = challenge ? { date: challenge.date, seed: challenge.seed } : null;
   $('#game-overlay').classList.add('hidden');
   if ($('#metal-menu')) $('#metal-menu').classList.add('hidden');
   if ($('#briefing-box')) $('#briefing-box').classList.add('hidden');
@@ -662,7 +754,7 @@ async function startGame({ challenge = null } = {}) {
           bonusPoints: bonus,
           durationMs: result.durationMs,
           sector: result.level || 1,
-          isDaily: activeDailyRun,
+          dailyChallenge: activeDailyChallenge,
           matchToken: activeMatchToken,
           saved: false
         };
@@ -805,7 +897,7 @@ $('#score-submit-form')?.addEventListener('submit', async (event) => {
       bonusPoints: pendingMatchResult.bonusPoints,
       durationMs: pendingMatchResult.durationMs,
       sector: pendingMatchResult.sector || 1,
-      isDaily: Boolean(pendingMatchResult.isDaily),
+      dailyChallenge: pendingMatchResult.dailyChallenge || null,
       matchToken: pendingMatchResult.matchToken,
       nickname
     });

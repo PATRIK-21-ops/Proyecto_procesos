@@ -20,6 +20,40 @@ export function formatPublicAlias(email) {
   return `${local.slice(0, 3)}***`;
 }
 
+const MADRID_DATE_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' });
+const DAY_MS = 86400 * 1000;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function dayNumber(day) {
+  if (typeof day !== 'string' || !DAY_RE.test(day)) return null;
+  const [y, m, d] = day.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  // Date.UTC "corrige" fechas imposibles (2026-02-31 pasa a marzo): si no coincide al volver, se descarta
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return Math.round(date.getTime() / DAY_MS);
+}
+
+/**
+ * Calcula las rachas de días jugados a partir de fechas de calendario 'YYYY-MM-DD' (hora de España).
+ * - bestStreak: la secuencia más larga de días consecutivos.
+ * - currentStreak: la racha que sigue viva; cuenta si se jugó hoy o ayer (aún se puede prolongar hoy).
+ */
+export function computePlayStreaks(days, today) {
+  const unique = [...new Set((days || []).map(dayNumber).filter((n) => n !== null))].sort((a, b) => a - b);
+  if (!unique.length) return { currentStreak: 0, bestStreak: 0 };
+  let bestStreak = 1;
+  let run = 1;
+  for (let i = 1; i < unique.length; i += 1) {
+    run = unique[i] - unique[i - 1] === 1 ? run + 1 : 1;
+    bestStreak = Math.max(bestStreak, run);
+  }
+  const todayNumber = dayNumber(today);
+  const last = unique[unique.length - 1];
+  // `run` es la longitud de la racha que termina en el último día jugado.
+  const alive = todayNumber !== null && (todayNumber - last === 0 || todayNumber - last === 1);
+  return { currentStreak: alive ? run : 0, bestStreak };
+}
+
 export class ScoreService {
   constructor(
     scoreRepository,
@@ -28,6 +62,7 @@ export class ScoreService {
       maxPlausibleKills = 10000,
       maxKillsPerSecond = 3.5,
       baseKillBurst = 15,
+      challengeService = null,
       sessionSecret = null,
       requireMatchToken = false,
       now = () => Date.now()
@@ -38,10 +73,22 @@ export class ScoreService {
     this.maxPlausibleKills = maxPlausibleKills;
     this.maxKillsPerSecond = maxKillsPerSecond;
     this.baseKillBurst = baseKillBurst;
+    this.challengeService = challengeService;
     this.sessionSecret = sessionSecret;
     this.requireMatchToken = Boolean(requireMatchToken);
     this.now = now;
     this.usedMatchTokens = new Map();
+  }
+
+  /**
+   * Una partida cuenta como desafío diario solo si se jugó con el reto de HOY:
+   * la fecha y la semilla que envía el cliente tienen que coincidir con las que calcula el servidor.
+   * No se acepta un `isDaily` suelto del cliente.
+   */
+  _isTodayChallenge(dailyChallenge) {
+    if (!this.challengeService || !dailyChallenge || typeof dailyChallenge !== 'object') return false;
+    const { date, seed } = this.challengeService.today();
+    return dailyChallenge.date === date && dailyChallenge.seed === seed;
   }
 
   _pruneUsedMatchTokens(nowMs) {
@@ -151,7 +198,7 @@ export class ScoreService {
     }
   }
 
-  async submit(actor, { kills, durationMs, bonusPoints = 0, nickname, sector = 1, isDaily = false, matchToken } = {}, options = {}) {
+  async submit(actor, { kills, durationMs, bonusPoints = 0, nickname, sector = 1, isDaily = false, dailyChallenge = null, matchToken } = {}, options = {}) {
     if (!actor?.id) throw unauthorized();
     if (!Number.isInteger(kills) || kills < 0 || kills > this.maxKills) {
       throw badRequest(`Las bajas deben ser un entero no negativo (máx. ${this.maxKills}).`, 'INVALID_KILLS');
@@ -183,7 +230,7 @@ export class ScoreService {
     if (hasToken) {
       this._verifyAndConsumeMatchToken(actor, matchToken, {
         durationMs,
-        isDaily,
+        isDaily: Boolean(dailyChallenge || isDaily),
         overrideSecret: options?.sessionSecret || null
       });
     }
@@ -196,13 +243,37 @@ export class ScoreService {
       durationMs,
       nickname: cleanNickname,
       sector: parsedSector,
-      isDaily: Boolean(isDaily)
+      isDaily: this._isTodayChallenge(dailyChallenge)
     });
   }
 
   async mine(actor) {
     if (!actor?.id) throw unauthorized();
     return this.scoreRepository.mine(actor.id);
+  }
+
+  async personalStats(actor, { now = new Date() } = {}) {
+    if (!actor?.id) throw unauthorized();
+    const raw = typeof this.scoreRepository.personalStats === 'function'
+      ? await this.scoreRepository.personalStats(actor.id, { recentLimit: 10 })
+      : null;
+    const matchesPlayed = raw?.matchesPlayed || 0;
+    const totalPoints = raw?.totalPoints || 0;
+    const { currentStreak, bestStreak } = computePlayStreaks(raw?.playedDays || [], MADRID_DATE_FMT.format(now));
+    return {
+      matchesPlayed,
+      totalKills: raw?.totalKills || 0,
+      totalPoints,
+      bestPoints: raw?.bestPoints || 0,
+      averagePoints: matchesPlayed > 0 ? Math.round(totalPoints / matchesPlayed) : 0,
+      maxSector: raw?.maxSector || 0,
+      totalDurationMs: raw?.totalDurationMs || 0,
+      dailyMatches: raw?.dailyMatches || 0,
+      daysPlayed: (raw?.playedDays || []).length,
+      currentStreak,
+      bestStreak,
+      recent: (raw?.recent || []).slice(-10)
+    };
   }
 
   _sanitizeRows(rows, viewerUserId = null) {

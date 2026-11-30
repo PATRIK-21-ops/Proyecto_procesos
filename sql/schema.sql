@@ -31,6 +31,8 @@ ALTER TABLE scores ADD COLUMN IF NOT EXISTS sector INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE scores ADD COLUMN IF NOT EXISTS is_daily BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS scores_points_idx ON scores (points DESC, created_at ASC);
 CREATE INDEX IF NOT EXISTS scores_user_idx ON scores (user_id);
+-- Partidas recientes de un jugador (Mi Cuenta) sin ordenar todo su historial
+CREATE INDEX IF NOT EXISTS scores_user_created_idx ON scores (user_id, created_at DESC);
 
 -- connect-pg-simple usa esta tabla para persistir sesiones. Columnas compatibles con el paquete.
 CREATE TABLE IF NOT EXISTS session (

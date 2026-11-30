@@ -3,17 +3,20 @@ import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.
 import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
 import { UserService } from '../src/services/userService.js';
 import { ScoreService, formatPublicAlias } from '../src/services/scoreService.js';
+import { ChallengeService } from '../src/services/challengeService.js';
 import { loadConfig } from '../src/config/env.js';
 
 let userService;
 let scoreService;
 let actor;
+let challengeService;
 
 beforeEach(async () => {
   const userRepo = new UserRepositoryMemory();
   userService = new UserService(userRepo, { bcryptRounds: 4 });
   const scoreRepo = new ScoreRepositoryMemory(userRepo);
-  scoreService = new ScoreService(scoreRepo);
+  challengeService = new ChallengeService({ secret: 'unit-test-challenge-secret' });
+  scoreService = new ScoreService(scoreRepo, { challengeService });
   const created = await userService.register({ email: 'slayer@test.local', password: 'marine-password-123' });
   actor = { id: created.id, role: 'user' };
 });
@@ -58,7 +61,7 @@ describe('ScoreService, nicknames y configuración de límite de bajas', () => {
     expect(await scoreService.top(10)).toHaveLength(0);
 
     await scoreService.submit(actor, { kills: 10, durationMs: 20000, sector: 5, nickname: 'SlayerAlfa' });
-    await scoreService.submit({ id: rival.id, role: 'user' }, { kills: 25, durationMs: 30000, sector: 9, nickname: 'RivalTop', isDaily: true });
+    await scoreService.submit({ id: rival.id, role: 'user' }, { kills: 25, durationMs: 30000, sector: 9, nickname: 'RivalTop', dailyChallenge: challengeService.today() });
 
     const summary = await scoreService.rankingSummary({ limit: 10, period: 'day', viewerUserId: actor.id });
     expect(summary.scores).toHaveLength(2);
