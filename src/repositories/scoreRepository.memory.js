@@ -50,6 +50,14 @@ export class ScoreRepositoryMemory {
     const todayMadrid = MADRID_DATE_FMT.format(new Date());
     const weekAgoMs = Date.now() - 7 * 86400 * 1000;
 
+    const compareScores = (a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      if (a.durationMs !== b.durationMs) return a.durationMs - b.durationMs;
+      const timeA = Date.parse(a.createdAt || 0) || 0;
+      const timeB = Date.parse(b.createdAt || 0) || 0;
+      return timeA - timeB;
+    };
+
     const users = await this.userRepository.list();
     const byId = new Map(users.map((user) => [user.id, user]));
     const best = new Map();
@@ -65,7 +73,7 @@ export class ScoreRepositoryMemory {
       const user = byId.get(score.userId);
       if (!user || user.status === 'deleted') continue;
       const current = best.get(score.userId);
-      if (!current || score.points > current.points || (score.points === current.points && score.durationMs < current.durationMs)) {
+      if (!current || compareScores(score, current) < 0) {
         best.set(score.userId, {
           userId: user.id,
           nickname: user.nickname || score.nickname || null,
@@ -78,7 +86,7 @@ export class ScoreRepositoryMemory {
         });
       }
     }
-    return [...best.values()].sort((a, b) => b.points - a.points || a.durationMs - b.durationMs).slice(0, safeLimit);
+    return [...best.values()].sort(compareScores).slice(0, safeLimit);
   }
 
   async stats() {

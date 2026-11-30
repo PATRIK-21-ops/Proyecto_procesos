@@ -78,22 +78,30 @@ export class ScoreRepositoryPg {
     }
 
     const { rows } = await this.pool.query(
-      `SELECT u.id AS user_id,
-              COALESCE(
-                NULLIF(TRIM(u.nickname), ''),
-                (ARRAY_AGG(NULLIF(TRIM(s.nickname), '') ORDER BY s.points DESC, s.created_at ASC))[1]
-              ) AS nickname,
-              u.email,
-              MAX(s.points)::int AS points,
-              (ARRAY_AGG(s.kills ORDER BY s.points DESC, s.created_at ASC))[1] AS kills,
-              (ARRAY_AGG(s.sector ORDER BY s.points DESC, s.created_at ASC))[1] AS sector,
-              (ARRAY_AGG(s.duration_ms ORDER BY s.points DESC, s.created_at ASC))[1] AS duration_ms,
-              MAX(s.created_at) AS created_at
-       FROM scores s
-       JOIN users u ON u.id = s.user_id
-       WHERE ${filters.join(' AND ')}
-       GROUP BY u.id, u.email, u.nickname
-       ORDER BY MAX(s.points) DESC, MIN(s.duration_ms) ASC
+      `SELECT best.user_id,
+              best.nickname,
+              best.email,
+              best.points,
+              best.kills,
+              best.sector,
+              best.duration_ms,
+              best.created_at
+       FROM (
+         SELECT DISTINCT ON (u.id)
+                u.id AS user_id,
+                COALESCE(NULLIF(TRIM(u.nickname), ''), NULLIF(TRIM(s.nickname), '')) AS nickname,
+                u.email,
+                s.points::int AS points,
+                s.kills,
+                s.sector,
+                s.duration_ms,
+                s.created_at
+         FROM scores s
+         JOIN users u ON u.id = s.user_id
+         WHERE ${filters.join(' AND ')}
+         ORDER BY u.id, s.points DESC, s.duration_ms ASC, s.created_at ASC, s.id ASC
+       ) best
+       ORDER BY best.points DESC, best.duration_ms ASC, best.created_at ASC
        LIMIT $1`,
       [safeLimit]
     );

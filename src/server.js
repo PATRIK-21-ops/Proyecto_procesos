@@ -44,7 +44,11 @@ async function main() {
   }
 
   const userService = new UserService(userRepository);
-  const scoreService = new ScoreService(scoreRepository, { maxKills: config.maxScoreKills });
+  const scoreService = new ScoreService(scoreRepository, {
+    maxKills: config.maxScoreKills,
+    sessionSecret: config.sessionSecret,
+    requireMatchToken: true
+  });
   if (config.adminEmail && config.adminPassword) {
     const admin = await userService.ensureAdmin(config.adminEmail, config.adminPassword);
     logger.info({ event: 'admin.ready', userId: admin.id }, 'Cuenta de administrador preparada');

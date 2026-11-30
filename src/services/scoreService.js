@@ -1,11 +1,17 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { badRequest, unauthorized } from '../utils/AppError.js';
 import { isValidNickname, normalizeNickname } from '../utils/nickname.js';
 
+const MAX_MATCH_DURATION_MS = 24 * 60 * 60 * 1000;
+const MATCH_TOKEN_TTL_MS = MAX_MATCH_DURATION_MS + 60 * 1000;
+const DURATION_SKEW_TOLERANCE_MS = 5000;
+const MIN_DURATION_PER_SECTOR_MS = 1000;
+
 /**
  * El servidor calcula los puntos a partir del número de bajas y de los bonus de combo,
- * y no acepta un total de puntos del cliente.
- * Como el motor de juego se ejecuta en el navegador, esta protección no impide trampas sofisticadas;
- * un juego competitivo requeriría validar la partida en un servidor autoritativo.
+ * y valida límites verosímiles de ritmo, sector alcanzado, duración y token de sesión de partida.
+ * Como el motor de juego corre en el navegador, esta capa frena envíos manipulados triviales,
+ * pero no equivale a un servidor autoritativo competitivo.
  */
 export function formatPublicAlias(email) {
   if (typeof email !== 'string' || !email.includes('@')) return 'Slayer';
@@ -15,17 +21,142 @@ export function formatPublicAlias(email) {
 }
 
 export class ScoreService {
-  constructor(scoreRepository, { maxKills = 100000 } = {}) {
+  constructor(
+    scoreRepository,
+    {
+      maxKills = 100000,
+      maxPlausibleKills = 10000,
+      maxKillsPerSecond = 3.5,
+      baseKillBurst = 15,
+      sessionSecret = null,
+      requireMatchToken = false,
+      now = () => Date.now()
+    } = {}
+  ) {
     this.scoreRepository = scoreRepository;
     this.maxKills = maxKills;
+    this.maxPlausibleKills = maxPlausibleKills;
+    this.maxKillsPerSecond = maxKillsPerSecond;
+    this.baseKillBurst = baseKillBurst;
+    this.sessionSecret = sessionSecret;
+    this.requireMatchToken = Boolean(requireMatchToken);
+    this.now = now;
+    this.usedMatchTokens = new Map();
   }
 
-  async submit(actor, { kills, durationMs, bonusPoints = 0, nickname, sector = 1, isDaily = false } = {}) {
+  _pruneUsedMatchTokens(nowMs) {
+    for (const [jti, expiresAt] of this.usedMatchTokens.entries()) {
+      if (expiresAt <= nowMs) this.usedMatchTokens.delete(jti);
+    }
+    while (this.usedMatchTokens.size > 5000) {
+      const oldestKey = this.usedMatchTokens.keys().next().value;
+      if (!oldestKey) break;
+      this.usedMatchTokens.delete(oldestKey);
+    }
+  }
+
+  _signPayload(encodedPayload, secret) {
+    return createHmac('sha256', secret).update(encodedPayload).digest();
+  }
+
+  issueMatchSession(actor, { isDaily = false } = {}, overrideSecret = null) {
+    if (!actor?.id) throw unauthorized();
+    const secret = this.sessionSecret || overrideSecret;
+    if (!secret) throw new Error('ScoreService necesita sessionSecret para emitir sesiones de partida.');
+    const startedAt = this.now();
+    const payload = {
+      jti: randomBytes(16).toString('hex'),
+      userId: String(actor.id),
+      isDaily: Boolean(isDaily),
+      startedAt
+    };
+    const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const signature = this._signPayload(encoded, secret).toString('base64url');
+    return {
+      matchToken: `${encoded}.${signature}`,
+      startedAt,
+      expiresAt: startedAt + MATCH_TOKEN_TTL_MS
+    };
+  }
+
+  _verifyAndConsumeMatchToken(actor, matchToken, { durationMs, isDaily, overrideSecret = null }) {
+    const secret = this.sessionSecret || overrideSecret;
+    if (!secret || typeof matchToken !== 'string') {
+      throw badRequest('El token de sesión de partida no es válido.', 'INVALID_MATCH_TOKEN');
+    }
+    const parts = matchToken.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw badRequest('El token de sesión de partida no tiene un formato válido.', 'INVALID_MATCH_TOKEN');
+    }
+    const [encoded, providedSig] = parts;
+    const expectedDigest = this._signPayload(encoded, secret);
+    let providedDigest;
+    try {
+      providedDigest = Buffer.from(providedSig, 'base64url');
+    } catch {
+      throw badRequest('El token de sesión de partida no es válido.', 'INVALID_MATCH_TOKEN');
+    }
+    if (providedDigest.length !== expectedDigest.length || !timingSafeEqual(providedDigest, expectedDigest)) {
+      throw badRequest('La firma del token de partida no es válida.', 'INVALID_MATCH_TOKEN');
+    }
+    let payload;
+    try {
+      payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    } catch {
+      throw badRequest('El contenido del token de partida no es válido.', 'INVALID_MATCH_TOKEN');
+    }
+    if (!payload?.jti || !payload?.userId || !Number.isInteger(payload.startedAt)) {
+      throw badRequest('El token de partida está incompleto.', 'INVALID_MATCH_TOKEN');
+    }
+    if (String(payload.userId) !== String(actor.id)) {
+      throw badRequest('El token de partida no corresponde al usuario actual.', 'INVALID_MATCH_TOKEN');
+    }
+    const nowMs = this.now();
+    if (nowMs - payload.startedAt > MATCH_TOKEN_TTL_MS || payload.startedAt > nowMs + DURATION_SKEW_TOLERANCE_MS) {
+      throw badRequest('La sesión de partida ha caducado; inicia una nueva partida.', 'MATCH_TOKEN_EXPIRED');
+    }
+    this._pruneUsedMatchTokens(nowMs);
+    if (this.usedMatchTokens.has(payload.jti)) {
+      throw badRequest('Esta sesión de partida ya fue utilizada para guardar una puntuación.', 'MATCH_TOKEN_REPLAYED');
+    }
+    if (Boolean(payload.isDaily) !== Boolean(isDaily)) {
+      throw badRequest('El modo de partida no coincide con la sesión iniciada.', 'MATCH_MODE_MISMATCH');
+    }
+    const serverElapsedMs = Math.max(0, nowMs - payload.startedAt);
+    if (durationMs > serverElapsedMs + DURATION_SKEW_TOLERANCE_MS) {
+      throw badRequest('La duración declarada supera el tiempo real transcurrido desde el inicio de la partida.', 'IMPLAUSIBLE_SCORE');
+    }
+    this.usedMatchTokens.set(payload.jti, payload.startedAt + MATCH_TOKEN_TTL_MS);
+  }
+
+  _validatePlausibility({ kills, durationMs, parsedSector }) {
+    const maxRunKills = Math.min(this.maxKills, this.maxPlausibleKills);
+    if (kills > maxRunKills) {
+      throw badRequest(`Las bajas enviadas (${kills}) superan el máximo verosímil de una partida (${maxRunKills}).`, 'IMPLAUSIBLE_SCORE');
+    }
+    const durationSeconds = durationMs / 1000;
+    const maxForDuration = this.baseKillBurst + Math.ceil(durationSeconds * this.maxKillsPerSecond);
+    if (kills > maxForDuration) {
+      throw badRequest(
+        `El ritmo de bajas (${kills} en ${Math.round(durationSeconds)} s) no cuadra con una partida real (máx. ${maxForDuration}).`,
+        'IMPLAUSIBLE_SCORE'
+      );
+    }
+    const minSectorDurationMs = parsedSector * MIN_DURATION_PER_SECTOR_MS;
+    if (durationMs < minSectorDurationMs) {
+      throw badRequest(
+        `No es posible alcanzar el sector ${parsedSector} en menos de ${parsedSector} s.`,
+        'IMPLAUSIBLE_SCORE'
+      );
+    }
+  }
+
+  async submit(actor, { kills, durationMs, bonusPoints = 0, nickname, sector = 1, isDaily = false, matchToken } = {}, options = {}) {
     if (!actor?.id) throw unauthorized();
     if (!Number.isInteger(kills) || kills < 0 || kills > this.maxKills) {
       throw badRequest(`Las bajas deben ser un entero no negativo (máx. ${this.maxKills}).`, 'INVALID_KILLS');
     }
-    if (!Number.isInteger(durationMs) || durationMs < 1000 || durationMs > 24 * 60 * 60 * 1000) {
+    if (!Number.isInteger(durationMs) || durationMs < 1000 || durationMs > MAX_MATCH_DURATION_MS) {
       throw badRequest('La duración de la partida no es válida.', 'INVALID_DURATION');
     }
     if (!Number.isInteger(bonusPoints) || bonusPoints < 0 || bonusPoints > kills * 250) {
@@ -35,6 +166,8 @@ export class ScoreService {
     if (!Number.isInteger(parsedSector) || parsedSector < 1 || parsedSector > 10) {
       throw badRequest('El sector alcanzado debe estar entre 1 y 10.', 'INVALID_SECTOR');
     }
+    this._validatePlausibility({ kills, durationMs, parsedSector });
+
     let cleanNickname;
     if (nickname !== undefined && nickname !== null) {
       cleanNickname = normalizeNickname(nickname);
@@ -42,6 +175,19 @@ export class ScoreService {
         throw badRequest('El nickname debe tener entre 2 y 24 caracteres válidos (letras, números, espacios, _, -, .).', 'INVALID_NICKNAME');
       }
     }
+
+    const hasToken = matchToken !== undefined && matchToken !== null && matchToken !== '';
+    if (this.requireMatchToken && !hasToken) {
+      throw badRequest('Debes iniciar una partida desde el juego para registrar puntuación.', 'MATCH_TOKEN_REQUIRED');
+    }
+    if (hasToken) {
+      this._verifyAndConsumeMatchToken(actor, matchToken, {
+        durationMs,
+        isDaily,
+        overrideSecret: options?.sessionSecret || null
+      });
+    }
+
     const points = kills * 100 + bonusPoints;
     return this.scoreRepository.create({
       userId: actor.id,

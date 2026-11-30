@@ -16,6 +16,7 @@ let activeView = 'home';
 let activeLoreTab = 'origin';
 let activeRankingPeriod = 'all';
 let activeDailyRun = false;
+let activeMatchToken = null;
 let cachedDailyChallenge = null;
 let pendingMatchResult = null;
 let heroArtMode = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'svg' : 'demo';
@@ -574,6 +575,7 @@ function showMetalMenu() {
   globalDoomMusic.stopMatch();
   if (game?.isFullscreenActive?.()) game.exitFullscreenClean();
   pendingMatchResult = null;
+  activeMatchToken = null;
   syncNicknameUI(currentUser?.nickname || '');
   $('#game-status').textContent = 'SLAYER READY';
   $('#game-status-text').textContent = `Slayer listo: ${currentUser?.nickname || 'SLAYER'}`;
@@ -602,8 +604,16 @@ async function startGame({ challenge = null } = {}) {
       return;
     }
   }
+  let matchSession;
+  try {
+    matchSession = await api.startMatchSession({ isDaily: Boolean(challenge) });
+  } catch (error) {
+    showApiError(error);
+    return;
+  }
   stopMetalMenuEffects();
   pendingMatchResult = null;
+  activeMatchToken = matchSession?.matchToken || null;
   activeDailyRun = Boolean(challenge);
   $('#game-overlay').classList.add('hidden');
   if ($('#metal-menu')) $('#metal-menu').classList.add('hidden');
@@ -653,8 +663,10 @@ async function startGame({ challenge = null } = {}) {
           durationMs: result.durationMs,
           sector: result.level || 1,
           isDaily: activeDailyRun,
+          matchToken: activeMatchToken,
           saved: false
         };
+        activeMatchToken = null;
         const nickInput = $('#score-nickname-input');
         const saveBtn = $('#save-score-btn');
         const feedback = $('#score-save-feedback');
@@ -794,6 +806,7 @@ $('#score-submit-form')?.addEventListener('submit', async (event) => {
       durationMs: pendingMatchResult.durationMs,
       sector: pendingMatchResult.sector || 1,
       isDaily: Boolean(pendingMatchResult.isDaily),
+      matchToken: pendingMatchResult.matchToken,
       nickname
     });
     pendingMatchResult.saved = true;
