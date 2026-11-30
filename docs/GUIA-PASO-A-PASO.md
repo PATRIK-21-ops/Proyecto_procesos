@@ -60,19 +60,21 @@ Esta guía está ligada a los PBIs y al documento de especificación. El orden e
 42. En GitHub, comprueba que el último commit de `main` está integrado por PR y el workflow de CI está verde.
 43. Entrega las URL del repositorio y de la aplicación desplegada junto con el README, siguiendo el documento de la asignatura.
 
-## Fase 6 — Hito 4 y Mejoras (`MEJORIAS`: OAuth, Nicknames, Universo Slayer y Granadas EMP)
+## Fase 6 — Sprint 2 (`main`: Email Brevo, Desafío Diario, Nicknames, Universo Slayer, Fullscreen y Mejoras)
 
-44. Confirmación por correo (`EmailService` + Brevo) y autenticación **Google OAuth 2.0** (`GET /api/auth/google` y `/callback`).
-45. **Nicknames persistentes en PostgreSQL (`sql/schema.sql` + `src/utils/nickname.js`)**:
+44. **Confirmación por correo (`src/services/emailService.js`) y Google OAuth 2.0 (`src/api/authRoutes.js`):** envío mediante API HTTPS v3 de Brevo (`xkeysib-`) para evitar bloqueos de puertos SMTP 465/587 en la nube, con respaldo SMTP en puerto `2525` e IPv4.
+45. **Desafío diario determinista (`ChallengeService`, `public/js/game/rng.js`):** cada día en zona `Europe/Madrid` se calcula una semilla HMAC-SHA256 compartida (`GET /api/challenge/today`) verificada en `tests/challenge.test.js` y `tests/semilla.test.js`.
+46. **Nicknames persistentes en PostgreSQL (`sql/schema.sql` + `src/utils/nickname.js`)**:
     - Los usuarios nuevos y existentes sin nickname reciben uno aleatorio automáticamente.
-    - Al morir o completar la partida (`onFinish`), se solicita confirmar o cambiar el nickname antes de enviar `POST /api/scores`.
-    - El ranking público (`GET /api/scores/top`) devuelve exclusivamente `nickname` (y oculta cualquier email).
-    - También se puede editar el nickname desde **Mi Cuenta** o antes de empezar (`PATCH /api/users/me/nickname`).
-46. **Portal web Universo SLAYER sin redundancias (`public/index.html`, `public/css/universe.css`, `public/js/ui/main.js`)**:
-    - Protagonista único (`SLAYER`), portada simplificada según estado de sesión y vistas separadas (`#view-lore`, `#view-guide`, `#view-ranking`) conectadas con `history.pushState` / `popstate` y botones `← VOLVER`.
-47. **Rebalanceo de combate (`public/js/game/game.js`, `weapons.js`)**:
+    - Al morir o completar la partida (`onFinish`), se solicita confirmar o cambiar el nickname antes de enviar `POST /api/scores` junto con `sector` e `isDaily`.
+    - El ranking público (`GET /api/scores/top`) admite filtros (`Hoy`, `Semana`, `Histórico`), oculta puntuaciones de 0 puntos, resalta al jugador actual y devuelve `nickname` sin exponer emails.
+    - También puede actualizarse el nickname desde **Mi Cuenta** o antes de empezar (`PATCH /api/users/me/nickname`), y consultarse estadísticas globales en `GET /api/scores/stats`.
+47. **Portal web Universo SLAYER y cumplimiento legal (`public/index.html`, `public/css/universe.css`, `public/js/ui/main.js`, `public/js/ui/heroDemo.js`)**:
+    - Protagonista único (`SLAYER`), portada sin redundancias, demo gameplay 2.5D en vivo (con soporte `prefers-reduced-motion`), cuenta atrás diaria, retratos voxel del bestiario, medallas, metadatos Open Graph/favicon y vista `#view-legal` (Aviso Legal, Privacidad RGPD, Cookies y Feedback), junto con navegación `pushState`/`popstate` y botones `← VOLVER`.
+48. **Rebalanceo de combate y control de pantalla completa (`public/js/game/game.js`, `weapons.js`)**:
     - Añadida la **Granada EMP `[G]`** con rebote contra paredes/suelo y ruptura de escudos enemigos, junto al contraataque con puñetazo `[V]` y sobrecarga por fuego continuo sobre `SHIELD`.
-48. Fortalecer la validación autoritativa si el ranking pasa a torneo competitivo: aunque el servidor calcula los puntos (`kills × 100 + bonusPoints`) y valida rangos (`MAX_SCORE_KILLS`), la simulación de combate corre en el cliente.
+    - Entrada en pantalla completa al iniciar, bloqueo de `Escape` mediante Keyboard Lock para pausar/reanudar sin salir de pantalla completa, tecla `[F]` para minimizar, botón de música `#music-toggle` visible únicamente en `#view-game`, y cobertura en `tests/gameControls.test.js`.
+49. Fortalecer la validación autoritativa si el ranking pasa a torneo competitivo: aunque el servidor calcula los puntos (`kills × 100 + bonusPoints`) y valida rangos (`MAX_SCORE_KILLS`), la simulación de combate corre en el cliente.
 
 ## Problemas comunes
 

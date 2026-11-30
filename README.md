@@ -118,9 +118,9 @@ Las rutas mutables requieren `X-CSRF-Token`; el cliente lo solicita automáticam
 - **Protagonista único:** se ha unificado la experiencia alrededor de **SLAYER** (*Centinela del Abismo*) en portada, retrato animado HUD (`public/js/game/portrait.js`) y pantalla de despliegue.
 - **Portal web Universo SLAYER y portada interactiva:** en inicio aparecen únicamente `▶ DESPLEGAR SLAYER` junto a `INICIAR SESIÓN` y `CREAR CUENTA` (desaparecen al iniciar sesión), franja de estadísticas en vivo (`GET /api/scores/stats`), demo de gameplay 2.5D en bucle con soporte `prefers-reduced-motion`, tarjeta de **Desafío de Hoy** con cuenta atrás a medianoche de España y Top 3 diario, tira de controles PC, características del juego, retratos voxel del bestiario (`public/js/ui/heroDemo.js`), medallas, novedades, ranking por periodos (`Hoy / Semana / Histórico`) con columna `Sector`, metadatos Open Graph/favicon y sección legal RGPD/LSSI/Cookies y aviso de proyecto de fans (`#view-legal`).
 
-## El juego y Mejoras Recientes (`MEJORIAS`)
+## El juego y Mejoras del Sprint 2
 
-El motor de [public/js/game/game.js](file:///c:/Users/Patrik/Documents/Universidad/Quinto%20a%C3%B1o/Procesos/Proyecto_procesos/public/js/game/game.js) dibuja a `320 × 200` usando DDA/raycasting procedural, iluminación dinámica, pathfinding sobre rejilla (flow field), enemigos voxel (`public/js/game/voxels.js`), efectos *Screen Melt* al cambiar de sector o morir, medallas arcade (*Carnicero*, *Intocable*, *Cazatesoros*, *Pirómano*) y pantalla completa ajustada.
+El motor de `public/js/game/game.js` dibuja a `320 × 200` usando DDA/raycasting procedural, iluminación dinámica, pathfinding sobre rejilla (flow field), enemigos voxel (`public/js/game/voxels.js`), efectos *Screen Melt* al cambiar de sector o morir, medallas arcade (*Carnicero*, *Intocable*, *Cazatesoros*, *Pirómano*), entrada directa en pantalla completa (`ESC` pausa/reanuda con bloqueo Keyboard Lock y `[F]` minimiza) y botón de música BSO visible únicamente dentro del juego.
 
 ### Novedades de combate y progresión
 - **Granada EMP `[G]` (`makeGrenadeSprite` + `throwGrenade` / `detonateGrenade`):** empiezas con 3 granadas (máx. 6), recargas en cofres o al avanzar de sector y compras +2 al Mercader `[8]`. Rebotan contra muros y suelos, aturden en área y rompen escudos enemigos durante `3.4 s` con multiplicador `1.45×`.
@@ -129,14 +129,14 @@ El motor de [public/js/game/game.js](file:///c:/Users/Patrik/Documents/Universid
 
 ### Desafío diario
 
-El botón **🔥 DESAFÍO DIARIO** pide al servidor la semilla del día (`GET /api/challenge/today`, HMAC-SHA256 con fecha de España y secreto de sesión) y lanza una partida con el mismo plan de sectores y mapas generados mediante `public/js/game/rng.js`.
+El botón **🔥 DESAFÍO DIARIO** pide al servidor la semilla del día (`GET /api/challenge/today`, HMAC-SHA256 con fecha de España y secreto de sesión) y lanza una partida con el mismo plan de sectores y mapas generados mediante `public/js/game/rng.js`. En la portada se muestran la cuenta atrás hasta el reinicio diario y el Top 3 del día.
 
 ## Estructura
 
 - `src/`: backend por capas (`api/`, `services/`, `repositories/`, `middleware/`, `config/`, `utils/`). `src/server.js` inicializa tablas automáticamente con `sql/schema.sql`.
-- `public/`: frontend modular (`index.html`, `css/styles.css`, `css/universe.css`, `js/ui/main.js`, `js/api/apiClient.js`, `js/game/`).
-- `tests/`: pruebas unitarias e integración (`api`, `scoreService`, `userService`, `challenge`, `semilla`, `variante3`).
-- `docs/`: mapa de PBIs (`docs/PBI-MAP.md`) y guía paso a paso (`docs/GUIA-PASO-A-PASO.md`).
+- `public/`: frontend modular (`index.html`, `css/styles.css`, `css/universe.css`, `js/ui/main.js`, `js/ui/heroDemo.js`, `js/api/apiClient.js`, `js/game/`).
+- `tests/`: 7 suites de pruebas automáticas con Vitest y Supertest (`api`, `scoreService`, `userService`, `challenge`, `semilla`, `variante3`, `gameControls`).
+- `docs/`: mapa de PBIs (`docs/PBI-MAP.md`), guía paso a paso (`docs/GUIA-PASO-A-PASO.md`) y memoria en PDF del Sprint 2 (`docs/Sprint-2-HELLFALL.pdf`).
 
 ## Hito 4: Servicios externos (Google OAuth 2.0 y Correo)
 
