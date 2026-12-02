@@ -1,76 +1,126 @@
 # HELLFALL: Pixel Siege
 
-Aplicación FPS retro en primera persona, con motor JavaScript, backend Node.js/Express, registro/login, sesiones, roles, PostgreSQL ejecutado en contenedores docker, panel de administración, logs, pruebas y CI. Está organizada para cubrir con los requisitos de la especificación de Procesos de Ingeniería del Software.
+Aplicación web FPS retro en primera persona (*raycasting* 2.5D procedural en Canvas), organizada mediante una **arquitectura estricta por capas** (frontend modular + backend REST por capas + PostgreSQL), con gestión de cuentas, verificación por correo, Google OAuth 2.0, desafío diario determinista, ranking comunitario por nickname, estadísticas personales con rachas y pruebas automatizadas con CI/CD.
 
 ## URL de la aplicación desplegada
 
 - **Producción (Render):** [https://hellfall-game.onrender.com](https://hellfall-game.onrender.com)
 
-> **Importante:** Para realizar la ejecución de este codigo primero debes disponer de una maquina virtual docker mediante la cual instales postgres para la base de datos. Debes tener node.js para la librería de javascript.
+## Documentación técnica y requisitos
 
-## Tecnologías
+- **[Requisitos funcionales y estado (RF/RNF Sprints 1–3)](docs/REQUISITOS-SPRINTS.md):** tabla completa con identificador (`RF-01`..`RF-17`, `RNF-01`..`RNF-07`), reglas, estado (`Hecho`) y trazabilidad a código y tests.
+- **[Decisiones de diseño y arquitectura (ADR)](docs/DECISIONES-DE-DISENO.md):** justificación de cada decisión clave, alternativas comparadas y consecuencias (qué se gana y qué se pierde).
+- **[Mapa de PBIs e hitos](docs/PBI-MAP.md)** y **[Guía paso a paso](docs/GUIA-PASO-A-PASO.md)**.
 
-- **Node.js + Express:** backend y API.
-- **HTML/CSS/JavaScript + Canvas:** interfaz y FPS raycasting sin framework frontend.
-- **PostgreSQL + `pg`:** persistencia real; alternativa en memoria para pruebas y primer hito. (Docker)
-- **`express-session` + `connect-pg-simple`:** sesiones de servidor y sesiones persistentes en PostgreSQL.
-- **`bcryptjs`:** hash de contraseñas.
-- **Vitest + Supertest:** pruebas automáticas de lógica y API.
-- **Pino:** logs estructurados.
-- **GitHub Actions:** CI en pull requests y en `main`.
+## Qué permite hacer la aplicación (Sprints 1–3)
 
-## Requisitos
+1. **Portal público Universo SLAYER (`#home`, `#lore`, `#guide`, `#ranking`, `#legal`):** conocer la historia, controles, bestiario, desafío del día (con cuenta atrás a medianoche de España y Top 3 diario), estadísticas globales y ranking comunitario filtrable por periodo (`Hoy`, `Semana`, `Histórico`) sin exponer correos.
+2. **Cuentas, roles y sesión segura:** registro local (con confirmación opcional por correo mediante Brevo), inicio de sesión local o con Google OAuth 2.0, persistencia de sesión entre recargas, cierre de sesión, edición de `nickname` y panel **Mi Cuenta** (borrado lógico propio y gráfica **MI PROGRESIÓN** con rachas en horario `Europe/Madrid`).
+3. **Panel de administración (`admin`):** listado de usuarios con correo, rol y estado (`GET /api/users`), consulta de cuenta activa y baja lógica de cuentas.
+4. **Juego FPS en navegador (`#game`):** 10 sectores temáticos, 7 armas + granada EMP `[G]`, altares roguelite, mercader y jefes. Al iniciar partida el cliente solicita un `matchToken` firmado al servidor (`POST /api/scores/session`) y al terminar envía el resultado (`POST /api/scores`) para validarlo en el servidor junto con el `nickname`.
 
-- Node.js 20 o 22 (recomendado Node.js 22).
-- npm.
-- Docker Desktop si quieres arrancar PostgreSQL localmente con Compose, o una instancia PostgreSQL accesible.
-- Cuenta GitHub para el repositorio y el CI. Para desplegar, una cuenta del proveedor cloud que elijas.
+## Tecnologías elegidas
 
-## Arranque local: modo rápido con PostgreSQL en Docker
+- **Node.js 22 + Express:** proporciona un servidor HTTP ligero y modular en JavaScript que comparte lenguaje con el cliente y permite separar rutas, middlewares y servicios con claridad.
+- **HTML5, CSS y módulos ES nativos (`public/`):** evita herramientas de compilación o frameworks pesados para servir vistas y Canvas 2D directamente desde el mismo origen bajo una CSP estricta.
+- **Canvas 2D procedural (`public/js/game/`):** permite renderizar el motor *raycasting* 2.5D y los sprites voxel a 60 fps en cualquier navegador sin activos externos ni WebGL.
+- **PostgreSQL + `pg`:** garantiza persistencia relacional real e índices compuestos en producción, manteniendo un repositorio equivalente en memoria para pruebas rápidas.
+- **`express-session` + `connect-pg-simple`:** almacena las sesiones en servidor (y en PostgreSQL en producción) permitiendo revocación inmediata e integración directa con protección CSRF.
+- **`bcryptjs`:** cifra las contraseñas con sal y factor de coste configurable evitando guardar credenciales en claro o con cifrado reversible.
+- **Helmet + CSRF sincronizado:** endurece cabeceras HTTP (`Content-Security-Policy` sin scripts en línea) y protege las peticiones mutables frente a falsificación entre sitios.
+- **Pino:** genera registros JSON estructurados de eventos de seguridad y dominio (altas, accesos, bajas y puntuaciones) fáciles de inspeccionar en consola y nube.
+- **Brevo (API HTTPS v3 / SMTP 2525) + Google OAuth 2.0:** permite verificar cuentas por correo evitando bloqueos SMTP en PaaS gratuitos y ofrecer acceso federado sin almacenar contraseñas externas.
+- **Vitest + Supertest:** ejecuta pruebas unitarias, de repositorios, fronteras de arquitectura y API HTTP con un solo comando sin requerir levantar servidores ni BD externos.
+- **Docker + GitHub Actions:** estandariza el arranque local con PostgreSQL y automatiza la ejecución de la suite de pruebas en cada pull request y push a `main`.
 
-1. Copia `.env.example` a `.env`.
-2. Edita `.env` y cambia `SESSION_SECRET`, `ADMIN_EMAIL` y `ADMIN_PASSWORD`. Usa una contraseña de administrador de al menos 12 caracteres. No compartas ese archivo.
-3. Ejecuta:
+## Requisitos previos
+
+- Node.js 20 o 22 (recomendado Node.js 22) y npm.
+- Docker Desktop (opcional, recomendado para ejecutar PostgreSQL localmente con Compose).
+
+## Ejecución en local
+
+### Opción A: Modo rápido con PostgreSQL en Docker
+
+1. Copia `.env.example` a `.env` y define tus valores locales (`SESSION_SECRET`, `ADMIN_EMAIL` y `ADMIN_PASSWORD` de al menos 12 caracteres).
+2. Arranca aplicación y PostgreSQL:
 
    ```bash
    docker compose up --build
    ```
 
-4. Abre `http://localhost:8080`.
-5. Inicia sesión con el `ADMIN_EMAIL` y `ADMIN_PASSWORD` configurados. El administrador se crea al arrancar si no existe.
+3. Abre `http://localhost:8080`. Compose conserva los datos en el volumen `hellfall_pg_data` (detener con `docker compose down`; reiniciar volumen con `docker compose down -v`).
 
-Compose crea PostgreSQL y la aplicación. Los datos de PostgreSQL permanecen en el volumen `hellfall_pg_data` al reiniciar los contenedores. Para detenerlos: `docker compose down`. Para borrar también todos los datos de desarrollo: `docker compose down -v`.
+### Opción B: Arranque directo con Node.js (modo memoria si no se define `DATABASE_URL`)
 
+```bash
+npm install
+npm start
+```
+
+- En modo desarrollo con recarga automática: `npm run dev`.
+- **Acceso como administrador:** al arrancar, `src/server.js` lee las variables de entorno `ADMIN_EMAIL` y `ADMIN_PASSWORD` y crea o promociona automáticamente la cuenta administradora en base de datos o en memoria. Nunca se publican credenciales reales en el repositorio; para la evaluación se entregan aparte o se fijan en `.env`.
 
 ## Pruebas automatizadas
+
+Un único comando ejecuta todas las pruebas unitarias, de integración HTTP y de fronteras arquitectónicas:
 
 ```bash
 npm test
 ```
 
-Para vigilar archivos y repetir las pruebas durante el desarrollo:
+Durante el desarrollo en modo observador:
 
 ```bash
 npm run test:watch
 ```
 
-El CI de GitHub ejecuta `npm install` y `npm test` en cada pull request y en cada push a `main`. Después de tener `package-lock.json` comprometido, puedes cambiar el workflow a `npm ci` para instalaciones deterministas.
+El CI de GitHub (`.github/workflows/ci.yml`) ejecuta `npm install` y `npm test` en cada pull request y cada push a `main`.
 
-## Arquitectura obligatoria
+## Variables de entorno necesarias
+
+Solo nombres de variables (definir valores reales únicamente en `.env` o en el panel del proveedor cloud; plantilla en `.env.example`):
+
+| Variable | Uso |
+|---|---|
+| `NODE_ENV` | Entorno de ejecución (`development`, `test` o `production`; activa cookies `secure` y `trust proxy` en producción) |
+| `PORT` | Puerto HTTP del servidor (por defecto `8080`) |
+| `SESSION_SECRET` | Secreto obligatorio para firmar cookies de sesión, desafío diario y `matchToken` |
+| `DATABASE_URL` | Cadena de conexión PostgreSQL (si se omite en desarrollo, usa repositorios en memoria) |
+| `PGSSL` | Modo SSL para PostgreSQL (`require` o `disable`) |
+| `ADMIN_EMAIL` | Correo de la cuenta administradora inicial |
+| `ADMIN_PASSWORD` | Contraseña inicial del administrador (mínimo 12 caracteres) |
+| `LOG_LEVEL` | Nivel de logs estructurados de Pino (`info`, `warn`, `debug`, `silent`) |
+| `MAX_SCORE_KILLS` | Tope máximo configurable de bajas aceptadas (`100000` por defecto, hasta `500000`) |
+| `ALLOWED_DOMAINS` | Lista separada por comas de dominios de correo permitidos en registro (opcional) |
+| `REQUIRE_EMAIL_CONFIRMATION` | Activa confirmación obligatoria por correo (`true`/`false`) |
+| `APP_BASE_URL` | URL pública base para construir los enlaces de confirmación por correo |
+| `BREVO_API_KEY` | Clave API HTTPS v3 de Brevo para envío transaccional de confirmaciones |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Configuración SMTP de respaldo y remitente del correo |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Credenciales y URI de retorno para Google OAuth 2.0 |
+
+## Arquitectura obligatoria en capas
 
 ```text
-Navegador
-  ├── public/index.html + css/styles.css + css/universe.css  (presentación y Universo SLAYER)
-  ├── public/js/ui/main.js                                   (vistas, router popstate y formularios; no hace fetch)
-  ├── public/js/api/apiClient.js                             (único cliente HTTP del frontend)
-  └── public/js/game/{game,weapons,voxels,portrait,rng}.js   (motor raycasting 2.5D en Canvas)
-                         │ misma procedencia
+Navegador (misma procedencia servida por Express)
+  ├── public/index.html + public/css/                  (estructura visual y estilos; sin URLs /api/)
+  ├── public/js/ui/                                    (presentación modular por vista y router SPA; nunca hace fetch)
+  │     ├── main.js, router.js, state.js, dom.js
+  │     └── homeView.js, authView.js, rankingView.js, profileView.js, adminView.js, gameOverlayView.js, gameView.js
+  ├── public/js/api/apiClient.js                       (único módulo cliente que conoce fetch y rutas /api/*)
+  └── public/js/game/{game,weapons,voxels,portrait,fireMenu,rng}.js (motor raycasting 2.5D en Canvas)
+                         │ HTTP / JSON + X-CSRF-Token + Cookie hellfall.sid
                          ▼
-src/api/ + src/middleware/                                   (API / autorización / CSRF)
+src/api/ + src/middleware/                             (adaptadores HTTP delgados, auth/rol y CSRF; sin reglas ni SQL)
+                         │
                          ▼
-src/services/                                                (reglas de negocio)
+src/services/                                          (casos de uso: UserService, ScoreService, OAuthService, EmailService, ChallengeService)
+                         │
                          ▼
-src/repositories/                                            (acceso a datos)
+src/domain/                                            (reglas puras: scoreRules, streaks, matchSession, userRules)
+                         │
+                         ▼
+src/repositories/                                      (puertos intercambiables de persistencia)
              ┌───────────┴───────────┐
              ▼                       ▼
    userRepository.memory.js   userRepository.pg.js
@@ -79,72 +129,38 @@ src/repositories/                                            (acceso a datos)
                               PostgreSQL (`sql/schema.sql`)
 ```
 
-La regla principal: `UserService` recibe un repositorio por constructor. En el Hito 3 se sustituye el repositorio de memoria por PostgreSQL **sin modificar las reglas de negocio**.
+Invariante verificada automáticamente en `tests/architecture.test.js`: los servicios (`src/services/`) no importan Express ni `pg`, las rutas (`src/api/`) no contienen lógica de negocio ni consultas SQL, y ninguna vista de `public/` realiza llamadas `fetch` fuera de `public/js/api/apiClient.js`.
 
 ## Rutas de API
 
 | Método | Ruta | Acceso | Función |
 |---|---|---|---|
-| `GET` | `/api/health` | Público | Health check |
-| `GET` | `/api/auth/csrf` | Público | Obtener token CSRF |
-| `POST` | `/api/auth/register` | CSRF | Crear cuenta local (con confirmación opcional por correo) |
-| `GET` | `/api/auth/confirm?token=...` | Público | Activar cuenta tras confirmación por correo |
-| `POST` | `/api/auth/login` | CSRF | Iniciar sesión |
-| `GET` | `/api/auth/google` | Público | Flujo OAuth 2.0 con Google |
-| `GET` | `/api/auth/google/callback` | Público | Callback OAuth 2.0 y creación de sesión |
-| `GET` | `/api/auth/me` | Sesión | Usuario actual (`publicUser` con `nickname`) y CSRF |
-| `POST` | `/api/auth/logout` | Sesión + CSRF | Invalidar la sesión |
-| `GET` | `/api/users` | Administrador | Listar email/rol/estado |
-| `PATCH` | `/api/users/me/nickname` | Sesión + CSRF | Actualizar el nickname público del usuario en BD |
-| `GET` | `/api/users/:id/active` | Administrador | Consultar estado activo |
-| `DELETE` | `/api/users/:id` | Sesión + CSRF | Admin elimina cualquiera; usuario normal solo a sí mismo |
-| `GET` | `/api/scores/top?limit=10` | Público / Sesión | Ranking filtrable (`period=day\|week\|all`, `dailyOnly`), excluye 0 pts y resalta al jugador actual (`viewerRank`) |
-| `GET` | `/api/scores/stats` | Público | Estadísticas globales: partidas, bajas totales, jugadores registrados y sector máximo |
-| `GET` | `/api/scores/mine` | Sesión | Historial personal de partidas |
-| `GET` | `/api/scores/mine/stats` | Sesión | Estadísticas personales agregadas: totales, media, sector máximo, tiempo jugado, rachas de días (hora de España) y progresión de las 10 últimas partidas |
-| `POST` | `/api/scores/session` | Sesión + CSRF | Emite un `matchToken` firmado (un solo uso) con la marca temporal de inicio de partida |
-| `POST` | `/api/scores` | Sesión + CSRF | Valida verosimilitud, `matchToken`, `dailyChallenge` del día y registra bajas, duración, bonus, `sector` y `nickname` |
-| `GET` | `/api/challenge/today` | Público | Fecha y semilla del desafío diario |
+| `GET` | `/api/health` | Público | Estado del servicio |
+| `GET` | `/api/auth/csrf` | Público | Emitir token CSRF de sesión |
+| `POST` | `/api/auth/register` | CSRF | Crear cuenta local (activa o pendiente de confirmación por correo) |
+| `GET` | `/api/auth/confirm?token=...` | Público | Confirmar cuenta por correo e iniciar sesión |
+| `POST` | `/api/auth/login` | CSRF | Autenticación local con hash bcrypt |
+| `GET` | `/api/auth/google` | Público | Iniciar flujo OAuth 2.0 con Google (`OAuthService`) |
+| `GET` | `/api/auth/google/callback` | Público | Callback OAuth 2.0 y creación/recuperación de sesión |
+| `GET` | `/api/auth/me` | Sesión | Usuario autenticado (`publicUser`) y token CSRF |
+| `POST` | `/api/auth/logout` | Sesión + CSRF | Destruir sesión en servidor y limpiar cookie |
+| `GET` | `/api/users` | Administrador | Listar usuarios sin `passwordHash` |
+| `PATCH` | `/api/users/me/nickname` | Sesión + CSRF | Actualizar nickname público del usuario |
+| `GET` | `/api/users/:id/active` | Administrador | Consultar si una cuenta está activa |
+| `DELETE` | `/api/users/:id` | Sesión + CSRF | Borrado lógico (`status = 'deleted'`) por admin o propio usuario |
+| `GET` | `/api/scores/top?limit=10` | Público / Sesión | Ranking comunitario filtrable (`period=day\|week\|all`, `dailyOnly`), excluye 0 pts y calcula `viewerRank` |
+| `GET` | `/api/scores/stats` | Público | Estadísticas globales de la comunidad |
+| `GET` | `/api/scores/mine` | Sesión | Historial personal ordenado por puntuación |
+| `GET` | `/api/scores/mine/stats` | Sesión | Estadísticas personales, rachas (`Europe/Madrid`) y últimas 10 partidas |
+| `POST` | `/api/scores/session` | Sesión + CSRF | Emitir `matchToken` HMAC de un solo uso al iniciar partida |
+| `POST` | `/api/scores` | Sesión + CSRF | Validar verosimilitud, `matchToken` y `dailyChallenge`, y guardar puntuación |
+| `GET` | `/api/challenge/today` | Público | Fecha y semilla determinista del desafío diario |
+| `POST` | `/api/prueba/dominio` | Público | Comprobación auxiliar de dominios permitidos (`ALLOWED_DOMAINS`) |
 
-Las rutas mutables requieren `X-CSRF-Token`; el cliente lo solicita automáticamente. Las contraseñas no se devuelven en la API. La eliminación de usuarios es lógica (`status = deleted`) para conservar trazabilidad y evitar que una cuenta borrada vuelva a iniciar sesión.
+## Estructura del proyecto
 
-## Sistema de Nicknames y Privacidad del Ranking
-
-- **Nickname obligatorio al guardar partida (`POST /api/scores`):** tanto al morir como al completar los 10 sectores, la pantalla de informe exige introducir o confirmar tu `nickname` (2–24 caracteres) antes de guardar la puntuación en la base de datos.
-- **Nickname aleatorio por defecto:** cualquier usuario nuevo o existente en BD sin `nickname` recibe automáticamente uno aleatorio (por ejemplo `Phobos-742` o migración SQL `Slayer-...`), y puede cambiarlo en cualquier momento desde **Mi Cuenta**, antes de iniciar partida o justo al guardar su puntuación.
-- **Ranking libre de correos:** `GET /api/scores/top` y `ScoreService.top()` omiten el campo `email` y devuelven únicamente el `nickname` público del jugador (con `formatPublicAlias` como respaldo).
-- **Límite de bajas configurable:** `MAX_SCORE_KILLS` permite hasta `100000` bajas por defecto (configurable hasta `500000` en `.env`) para partidas frenéticas.
-
-## Portal Web y Protagonista Único (`SLAYER`)
-
-- **Protagonista único:** se ha unificado la experiencia alrededor de **SLAYER** (*Centinela del Abismo*) en portada, retrato animado HUD (`public/js/game/portrait.js`) y pantalla de despliegue.
-- **Portal web Universo SLAYER y portada interactiva:** en inicio aparecen únicamente `▶ DESPLEGAR SLAYER` junto a `INICIAR SESIÓN` y `CREAR CUENTA` (desaparecen al iniciar sesión), franja de estadísticas en vivo (`GET /api/scores/stats`), demo de gameplay 2.5D en bucle con soporte `prefers-reduced-motion`, tarjeta de **Desafío de Hoy** con cuenta atrás a medianoche de España y Top 3 diario, tira de controles PC, características del juego, retratos voxel del bestiario (`public/js/ui/heroDemo.js`), medallas, novedades, ranking por periodos (`Hoy / Semana / Histórico`) con columna `Sector`, metadatos Open Graph/favicon y sección legal RGPD/LSSI/Cookies y aviso de proyecto de fans (`#view-legal`).
-
-## El juego y Mejoras del Sprint 2
-
-El motor de `public/js/game/game.js` dibuja a `320 × 200` usando DDA/raycasting procedural, iluminación dinámica, pathfinding sobre rejilla (flow field), enemigos voxel (`public/js/game/voxels.js`), efectos *Screen Melt* al cambiar de sector o morir, medallas arcade (*Carnicero*, *Intocable*, *Cazatesoros*, *Pirómano*), entrada directa en pantalla completa (`ESC` pausa/reanuda con bloqueo Keyboard Lock y `[F]` minimiza) y botón de música BSO visible únicamente dentro del juego.
-
-### Novedades de combate y progresión
-- **Granada EMP `[G]` (`makeGrenadeSprite` + `throwGrenade` / `detonateGrenade`):** empiezas con 3 granadas (máx. 6), recargas en cofres o al avanzar de sector y compras +2 al Mercader `[8]`. Rebotan contra muros y suelos, aturden en área y rompen escudos enemigos durante `3.4 s` con multiplicador `1.45×`.
-- **Balanceo del Centinela del Escudo (`SHIELD`):** reducida su vida (`7.8`), ángulo de bloqueo frontal (`0.76 rad`) y velocidad de giro (`1.45 rad/s`); además recibe `22%` de daño residual frontal, se sobrecarga tras `6` impactos (`shieldHeat`) y pierde la guardia al golpearle con puñetazo `[V]`.
-- **Arsenal `[1]-[7]` + Mejoras Dinámicas y Jefes:** Super Escopeta, Chaingun, Lanzallamas optimizado, Motosierra, Lanzacohetes, Rifle Plasma y BFG-9000; Altar de Mejoras reactivas (Embestida `[C]`, Contragolpe, Pulso Cinético, Aura Ígnea), Rutas Roguelite `[1-3]`, Jefes de arena e **Icon of Sin** en 3 fases.
-
-### Estadísticas personales y progresión
-
-En **Mi Cuenta**, el panel **MI PROGRESIÓN** consulta `GET /api/scores/mine/stats` y muestra partidas jugadas, bajas totales, mejor puntuación, media por partida, sector máximo, tiempo en combate, desafíos diarios completados, la racha actual y la mejor racha de días consecutivos jugando (calendario `Europe/Madrid`; la racha sigue viva si jugaste ayer), y una gráfica de barras con las 10 últimas partidas en orden cronológico (las del desafío diario se resaltan en ámbar). La agregación se hace en cada repositorio (`personalStats`) y el cálculo de rachas en `computePlayStreaks` (`src/services/scoreService.js`), cubierto por `tests/personalStats.test.js`.
-
-### Desafío diario
-
-El botón **🔥 DESAFÍO DIARIO** pide al servidor la semilla del día (`GET /api/challenge/today`, HMAC-SHA256 con fecha de España y secreto de sesión) y lanza una partida con el mismo plan de sectores y mapas generados mediante `public/js/game/rng.js`. En la portada se muestran la cuenta atrás hasta el reinicio diario y el Top 3 del día.
-
-## Estructura
-
-- `src/`: backend por capas (`api/`, `services/`, `repositories/`, `middleware/`, `config/`, `utils/`). `src/server.js` inicializa tablas automáticamente con `sql/schema.sql`.
-- `public/`: frontend modular (`index.html`, `css/styles.css`, `css/universe.css`, `js/ui/main.js`, `js/ui/heroDemo.js`, `js/api/apiClient.js`, `js/game/`).
-- `tests/`: pruebas unitarias e integración con Vitest y Supertest (`api`, `scoreService`, `scoreRepository`, `personalStats`, `userService`, `challenge`, `semilla`, `variante3`, `gameControls`).
-- `docs/`: mapa de PBIs (`docs/PBI-MAP.md`), guía paso a paso (`docs/GUIA-PASO-A-PASO.md`) y memoria en PDF del Sprint 2 (`docs/Sprint-2-HELLFALL.pdf`).
-
-## Hito 4: Servicios externos (Google OAuth 2.0 y Correo)
-
-Se ha integrado el inicio de sesión mediante **Google OAuth 2.0** (`GET /api/auth/google` y `/api/auth/google/callback`) y confirmación opcional por correo con **Brevo** (`REQUIRE_EMAIL_CONFIRMATION=true`). Al iniciar por Google también se asigna automáticamente un `nickname` aleatorio editable.
-- **Variables de entorno clave:** `SESSION_SECRET`, `DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `MAX_SCORE_KILLS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, `REQUIRE_EMAIL_CONFIRMATION`, `BREVO_API_KEY`.
+- `src/`: backend en capas (`app.js`, `server.js`, `api/`, `services/`, `domain/`, `repositories/`, `middleware/`, `config/`, `utils/`).
+- `public/`: frontend modular (`index.html`, `css/`, `js/api/`, `js/ui/`, `js/game/`).
+- `tests/`: pruebas unitarias, HTTP y de fronteras arquitectónicas con Vitest y Supertest (`architecture`, `api`, `scoreService`, `scoreRepository`, `personalStats`, `userService`, `challenge`, `semilla`, `variante3`, `gameControls`).
+- `docs/`: requisitos con estado ([REQUISITOS-SPRINTS.md](docs/REQUISITOS-SPRINTS.md)), decisiones de diseño ([DECISIONES-DE-DISENO.md](docs/DECISIONES-DE-DISENO.md)), mapa de PBIs ([PBI-MAP.md](docs/PBI-MAP.md)), guía ([GUIA-PASO-A-PASO.md](docs/GUIA-PASO-A-PASO.md)) y memoria Sprint 2 ([Sprint-2-HELLFALL.pdf](docs/Sprint-2-HELLFALL.pdf)).
+- `sql/`: esquema idempotente e índices de PostgreSQL (`sql/schema.sql`).

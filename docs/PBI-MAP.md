@@ -38,7 +38,11 @@
 | 34 Cumplimiento RGPD/LSSI, Open Graph y accesibilidad | Sprint 2 | `public/index.html`, `public/favicon.svg`, `public/og-cover.svg`, `public/css/universe.css` | Implementado (`#view-legal` Aviso/Privacidad/Cookies/Feedback, OG tags y `prefers-reduced-motion`) |
 | 35 Envío resiliente de correos con Brevo en la nube | Sprint 2 | `src/services/emailService.js` | Implementado (API HTTP v3 por puerto 443 y fallback SMTP 2525 IPv4) |
 | 36 Control de música BSO exclusivo de partida | Sprint 2 | `public/index.html`, `public/css/universe.css`, `public/js/game/game.js` | Implementado (`#music-toggle` reubicado únicamente dentro de `#view-game`) |
+| 37 Desempate consistente por partida en el ranking | Sprint 3 | `src/repositories/scoreRepository.pg.js`, `src/repositories/scoreRepository.memory.js`, `tests/scoreRepository.test.js` | Implementado (`SELECT DISTINCT ON (u.id)` y `compareScores`) |
+| 38 Sesión de partida firmada y validación de verosimilitud | Sprint 3 | `src/domain/matchSession.js`, `src/domain/scoreRules.js`, `src/services/scoreService.js`, `src/api/scoreRoutes.js`, `tests/api.test.js` | Implementado (`POST /api/scores/session`, `matchToken` HMAC de un solo uso y rechazo `IMPLAUSIBLE_SCORE`) |
+| 39 Estadísticas personales, rachas y gráfica MI PROGRESIÓN | Sprint 3 | `src/domain/streaks.js`, `src/services/scoreService.js`, `src/repositories/scoreRepository.*.js`, `public/js/ui/profileView.js`, `tests/personalStats.test.js` | Implementado (`GET /api/scores/mine/stats`, `REPEATABLE READ` + índice SQL y verificación de `dailyChallenge`) |
+| 40 Refactorización modular de capas y documentación técnica | Sprint 3 | `src/domain/*`, `src/services/oauthService.js`, `src/api/probeRoutes.js`, `public/js/ui/*.js`, `docs/REQUISITOS-SPRINTS.md`, `docs/DECISIONES-DE-DISENO.md`, `tests/architecture.test.js` | Implementado y verificado mediante pruebas automáticas de frontera de capas |
 
 ## Estado de alcance
 
-Tanto los requisitos base del Sprint 1 (arquitectura por capas, cuentas, roles, PostgreSQL, OAuth 2.0, pruebas, CI/CD y despliegue en `https://hellfall-game.onrender.com`) como la totalidad de los PBIs del Sprint 2 (PBIs 23–36) están integrados y verificados en la rama `main`.
+Tanto los requisitos base del Sprint 1 como la totalidad de los PBIs del Sprint 2 (PBIs 23–36) y Sprint 3 (PBIs 37–40) están implementados, documentados en [`docs/REQUISITOS-SPRINTS.md`](./REQUISITOS-SPRINTS.md) y [`docs/DECISIONES-DE-DISENO.md`](./DECISIONES-DE-DISENO.md), y cubiertos por la suite automatizada en `tests/*.test.js`.
