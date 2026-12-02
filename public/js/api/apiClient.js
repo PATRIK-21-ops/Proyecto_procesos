@@ -63,5 +63,6 @@ export const api = {
   myStats: () => request('/scores/mine/stats'),
   startMatchSession: (data = {}) => request('/scores/session', { method: 'POST', body: data }),
   submitScore: (data) => request('/scores', { method: 'POST', body: data }),
-  challengeToday: () => request('/challenge/today')
+  challengeToday: () => request('/challenge/today'),
+  startGoogleOAuth: () => window.location.assign('/api/auth/google')
 };
