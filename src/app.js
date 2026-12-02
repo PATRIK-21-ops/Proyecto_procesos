@@ -7,14 +7,17 @@ import { authRoutes } from './api/authRoutes.js';
 import { userRoutes } from './api/userRoutes.js';
 import { scoreRoutes } from './api/scoreRoutes.js';
 import { challengeRoutes } from './api/challengeRoutes.js';
+import { probeRoutes } from './api/probeRoutes.js';
 import { ChallengeService } from './services/challengeService.js';
-import { verificarDominioEmail } from './services/userService.js';
 import { AppError } from './utils/AppError.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(__dirname, '../public');
 
-export function createApp({ userService, scoreService, challengeService, sessionStore, sessionSecret, production = false, logger, cookieName = 'hellfall.sid' }) {
+/**
+ * Compone la aplicación Express conectando middlewares transversales, capa API y archivos estáticos.
+ */
+export function createApp({ userService, scoreService, challengeService, oauthService = null, sessionStore, sessionSecret, production = false, logger, cookieName = 'hellfall.sid' }) {
   if (!userService || !scoreService || !logger) throw new Error('createApp necesita userService, scoreService y logger.');
   if (!sessionSecret) throw new Error('Falta SESSION_SECRET.');
   // Si no se pasa, la semilla del desafío diario se firma con el secreto de sesión.
@@ -58,17 +61,8 @@ export function createApp({ userService, scoreService, challengeService, session
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', app: 'hellfall-pixel-siege' }));
 
-  app.post('/api/prueba/dominio', (req, res) => {
-    try {
-      const { email } = req.body || {};
-      const resultado = verificarDominioEmail(email);
-      return res.status(200).json(resultado);
-    } catch (error) {
-      return res.status(400).json({ error: error.message || 'Petición inválida' });
-    }
-  });
-
-  app.use('/api/auth', authRoutes({ userService, logger, cookieName }));
+  app.use('/api/prueba', probeRoutes({ userService }));
+  app.use('/api/auth', authRoutes({ userService, oauthService, logger, cookieName }));
   app.use('/api/users', userRoutes({ userService, logger, cookieName }));
   app.use('/api/scores', scoreRoutes({ userService, scoreService, sessionSecret, logger }));
   app.use('/api/challenge', challengeRoutes({ challengeService: desafio }));
