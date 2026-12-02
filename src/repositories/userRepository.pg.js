@@ -54,6 +54,16 @@ export class UserRepositoryPg {
     return mapUser(rows[0]);
   }
 
+  // Cuenta no eliminada que ya usa ese nickname (sin distinguir mayúsculas)
+  async findByNickname(nickname) {
+    const { rows } = await this.pool.query(
+      `SELECT id, email, nickname, password_hash, role, status, created_at FROM users
+       WHERE LOWER(nickname) = LOWER($1) AND status <> 'deleted' LIMIT 1`,
+      [nickname]
+    );
+    return mapUser(rows[0]);
+  }
+
   async list() {
     const { rows } = await this.pool.query(
       'SELECT id, email, nickname, password_hash, role, status, created_at FROM users ORDER BY created_at DESC'
