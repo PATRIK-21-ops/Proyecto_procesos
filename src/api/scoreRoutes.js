@@ -38,6 +38,10 @@ export function scoreRoutes({ userService, scoreService, sessionSecret = null, l
   }));
 
   router.post('/', requireAuth(userService), csrfProtection, asyncHandler(async (req, res) => {
+    // El nickname enviado con la puntuación pasa a ser el del perfil: tampoco puede ser el de otro jugador
+    if (typeof req.body?.nickname === 'string') {
+      await userService.assertNicknameAvailable(req.body.nickname, req.currentUser.id);
+    }
     const score = await scoreService.submit(
       { id: req.currentUser.id, role: req.currentUser.role },
       req.body || {},
