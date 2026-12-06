@@ -54,7 +54,7 @@ Para vigilar archivos y repetir las pruebas durante el desarrollo:
 npm run test:watch
 ```
 
-El CI de GitHub ejecuta `npm install` y `npm test` en cada pull request y en cada push a `main`. Después de tener `package-lock.json` comprometido, puedes cambiar el workflow a `npm ci` para instalaciones deterministas.
+El CI de GitHub ejecuta `npm ci` y `npm test` en cada pull request y en cada push a `main`. `npm ci` instala exactamente las versiones de `package-lock.json`, las mismas que usa la imagen de Docker que se despliega.
 
 ## Arquitectura obligatoria
 
