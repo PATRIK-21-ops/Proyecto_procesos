@@ -259,6 +259,11 @@ export class ScoreService {
       : null;
     const matchesPlayed = raw?.matchesPlayed || 0;
     const totalPoints = raw?.totalPoints || 0;
+    const dailyMatches = raw?.dailyMatches || 0;
+
+    const dailyMatchRate = matchesPlayed > 0
+      ? Math.round((dailyMatches / matchesPlayed) * 100)
+      : 0;
     const { currentStreak, bestStreak } = computePlayStreaks(raw?.playedDays || [], MADRID_DATE_FMT.format(now));
     return {
       matchesPlayed,
@@ -268,7 +273,8 @@ export class ScoreService {
       averagePoints: matchesPlayed > 0 ? Math.round(totalPoints / matchesPlayed) : 0,
       maxSector: raw?.maxSector || 0,
       totalDurationMs: raw?.totalDurationMs || 0,
-      dailyMatches: raw?.dailyMatches || 0,
+      dailyMatches,
+      dailyMatchRate,
       daysPlayed: (raw?.playedDays || []).length,
       currentStreak,
       bestStreak,

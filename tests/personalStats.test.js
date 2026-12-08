@@ -88,9 +88,19 @@ describe('ScoreService.personalStats', () => {
   it('devuelve todo a cero para un jugador sin partidas (sin dividir por cero)', async () => {
     const stats = await scoreService.personalStats(actor);
     expect(stats).toEqual({
-      matchesPlayed: 0, totalKills: 0, totalPoints: 0, bestPoints: 0, averagePoints: 0,
-      maxSector: 0, totalDurationMs: 0, dailyMatches: 0, daysPlayed: 0,
-      currentStreak: 0, bestStreak: 0, recent: []
+      matchesPlayed: 0,
+      totalKills: 0,
+      totalPoints: 0,
+      bestPoints: 0,
+      averagePoints: 0,
+      maxSector: 0,
+      totalDurationMs: 0,
+      dailyMatches: 0,
+      dailyMatchRate: 0,
+      daysPlayed: 0,
+      currentStreak: 0,
+      bestStreak: 0,
+      recent: []
     });
   });
 
@@ -109,6 +119,7 @@ describe('ScoreService.personalStats', () => {
     expect(stats.maxSector).toBe(5);
     expect(stats.totalDurationMs).toBe(210_000);
     expect(stats.dailyMatches).toBe(1);
+    expect(stats.dailyMatchRate).toBe(33);
     expect(stats.daysPlayed).toBe(3);
     expect(stats.currentStreak).toBe(3);
     expect(stats.bestStreak).toBe(3);
@@ -235,7 +246,8 @@ describe('GET /api/scores/mine/stats', () => {
     expect(response.status).toBe(200);
     expect(response.body.stats).toEqual(expect.objectContaining({
       matchesPlayed: 1, totalKills: 7, totalPoints: 730, bestPoints: 730, averagePoints: 730,
-      maxSector: 4, totalDurationMs: 45_000, dailyMatches: 1, daysPlayed: 1, currentStreak: 1, bestStreak: 1
+      maxSector: 4, totalDurationMs: 45_000, dailyMatches: 1, dailyMatchRate: 100,
+      daysPlayed: 1, currentStreak: 1, bestStreak: 1
     }));
     expect(response.body.stats.recent).toHaveLength(1);
     expect(JSON.stringify(response.body)).not.toContain('api-stats@test.local');

@@ -469,6 +469,7 @@ function renderProfileStats(stats = {}) {
     ['SECTOR MÁXIMO', stats.maxSector ? `S${String(stats.maxSector).padStart(2, '0')}` : '—'],
     ['TIEMPO EN COMBATE', formatPlayTime(stats.totalDurationMs)],
     ['DESAFÍOS DIARIOS', stats.dailyMatches || 0],
+    ['PARTIDAS DIARIAS', `${stats.dailyMatchRate || 0}%`],
     ['MEJOR RACHA', `${stats.bestStreak || 0} ${(stats.bestStreak || 0) === 1 ? 'DÍA' : 'DÍAS'}`]
   ];
   grid.replaceChildren(...items.map(([label, value]) => {
