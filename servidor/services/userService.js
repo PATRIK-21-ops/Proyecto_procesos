@@ -31,6 +31,19 @@ export class UserService {
     return verificarDominioEmail(email);
   }
 
+  /**
+   * El nickname es lo que identifica a cada jugador en el ranking público: no puede
+   * usarlo otra cuenta (sin distinguir mayúsculas). `exceptUserId` es la cuenta que lo pide.
+   */
+  async assertNicknameAvailable(rawNickname, exceptUserId = null) {
+    const nickname = normalizeNickname(rawNickname);
+    if (!nickname || typeof this.userRepository.findByNickname !== 'function') return;
+    const owner = await this.userRepository.findByNickname(nickname);
+    if (owner && owner.id !== exceptUserId) {
+      throw conflict('Ese nickname ya está en uso. Elige otro.', 'NICKNAME_TAKEN');
+    }
+  }
+
   _shouldRequireEmailConfirmation() {
     if (this.requireEmailConfirmation !== null) return Boolean(this.requireEmailConfirmation);
     return process.env.REQUIRE_EMAIL_CONFIRMATION === 'true' && process.env.NODE_ENV !== 'test' && !process.env.VITEST;
@@ -40,6 +53,7 @@ export class UserService {
     if (existing && existing.status !== 'deleted') {
       throw conflict('Ya existe una cuenta con ese correo.', 'EMAIL_EXISTS');
     }
+    await this.assertNicknameAvailable(requestedNickname, existing?.id ?? null);
     const assignedNickname = requestedNickname || existing?.nickname || generateRandomNickname();
     try {
       if (existing && existing.status === 'deleted') {
@@ -203,6 +217,7 @@ export class UserService {
     }
     const user = await this.userRepository.findById(actor.id);
     if (!user || user.status === 'deleted') throw notFound('No existe ese usuario.', 'USER_NOT_FOUND');
+    await this.assertNicknameAvailable(nickname, actor.id);
     return this.userRepository.update(actor.id, { nickname });
   }
 

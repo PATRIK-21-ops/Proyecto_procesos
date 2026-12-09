@@ -83,7 +83,7 @@ Durante el desarrollo en modo observador:
 npm run test:watch
 ```
 
-El CI de GitHub (`.github/workflows/ci.yml`) ejecuta `npm ci` y `npm run check` en cada pull request y cada push a `main`.
+El CI de GitHub (`.github/workflows/ci.yml`) ejecuta `npm ci` y `npm run check` en cada pull request y cada push a `main`. Tanto el CI como Docker instalan las versiones fijadas en `package-lock.json`.
 
 ## Variables de entorno necesarias
 
@@ -170,5 +170,5 @@ Invariantes verificadas automáticamente en `tests/architecture.test.js` y `test
 
 - `cliente/`: frontend modular separado físicamente del servidor (`index.html`, `css/`, `js/api/`, `js/ui/`, `js/game/`).
 - `servidor/`: backend completo en capas y persistencia (`server.js`, `app.js`, `api/`, `middleware/`, `services/`, `domain/`, `repositories/`, `config/`, `sql/schema.sql`, `utils/`).
-- `tests/`: 12 suites de pruebas unitarias, HTTP, arquitectura, seguridad y BD con Vitest y Supertest (`architecture`, `security`, `database`, `api`, `scoreService`, `scoreRepository`, `personalStats`, `userService`, `challenge`, `semilla`, `variante3`, `gameControls`).
+- `tests/`: 13 suites de pruebas unitarias, HTTP, arquitectura, seguridad y BD con Vitest y Supertest (`architecture`, `security`, `database`, `api`, `nickname`, `scoreService`, `scoreRepository`, `personalStats`, `userService`, `challenge`, `semilla`, `variante3`, `gameControls`).
 - `docs/`: bundle documental completo ([index.md](docs/index.md), [arquitectura.md](docs/arquitectura.md), [sprint-1.md](docs/sprint-1.md), [sprint-2.md](docs/sprint-2.md), [Sprint-2-HELLFALL.pdf](docs/Sprint-2-HELLFALL.pdf), [REQUISITOS-SPRINTS.md](docs/REQUISITOS-SPRINTS.md), [DECISIONES-DE-DISENO.md](docs/DECISIONES-DE-DISENO.md), [procesos.md](docs/procesos.md), [log.md](docs/log.md), [PBI-MAP.md](docs/PBI-MAP.md), [GUIA-PASO-A-PASO.md](docs/GUIA-PASO-A-PASO.md)).

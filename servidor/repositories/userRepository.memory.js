@@ -28,6 +28,13 @@ export class UserRepositoryMemory {
     return user ? { ...user } : null;
   }
 
+  // Cuenta no eliminada que ya usa ese nickname (sin distinguir mayúsculas)
+  async findByNickname(nickname) {
+    const wanted = String(nickname).toLowerCase();
+    const user = this.users.find((item) => item.status !== 'deleted' && String(item.nickname || '').toLowerCase() === wanted);
+    return user ? { ...user } : null;
+  }
+
   async list() {
     return this.users
       .slice()
