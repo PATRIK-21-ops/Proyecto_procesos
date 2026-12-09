@@ -8,6 +8,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: hellfall_test
+          POSTGRES_PASSWORD: hellfall_test
+          POSTGRES_DB: hellfall_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U hellfall_test -d hellfall_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Obtener código
         uses: actions/checkout@v4
@@ -19,4 +33,6 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
       - name: Comprobar sintaxis y ejecutar pruebas automatizadas
+        env:
+          TEST_DATABASE_URL: postgresql://hellfall_test:hellfall_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/hellfall_test
         run: npm run check

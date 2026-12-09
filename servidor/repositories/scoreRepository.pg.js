@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { generateRandomNickname } from '../utils/nickname.js';
+import { badRequest } from '../utils/AppError.js';
 
 export class ScoreRepositoryPg {
   constructor(pool) {
     this.pool = pool;
   }
 
-  async create({ userId, kills, points, durationMs, nickname, sector = 1, isDaily = false }) {
+  async create({ userId, kills, points, durationMs, nickname, sector = 1, isDaily = false, jti = null }) {
     const id = randomUUID();
     let finalNickname = typeof nickname === 'string' && nickname.trim() ? nickname.trim() : null;
     if (finalNickname) {
@@ -20,11 +21,16 @@ export class ScoreRepositoryPg {
     }
     const safeSector = Math.max(1, Math.min(10, Number.parseInt(sector, 10) || 1));
     const { rows } = await this.pool.query(
-      `INSERT INTO scores (id, user_id, kills, points, duration_ms, nickname, sector, is_daily)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO scores (id, user_id, kills, points, duration_ms, nickname, sector, is_daily, jti)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING id, user_id, kills, points, duration_ms, nickname, sector, is_daily, created_at`,
-      [id, userId, kills, points, durationMs, finalNickname, safeSector, Boolean(isDaily)]
-    );
+      [id, userId, kills, points, durationMs, finalNickname, safeSector, Boolean(isDaily), jti]
+    ).catch((error) => {
+      if (error.code === '23505' && error.constraint === 'scores_jti_unique') {
+        throw badRequest('Esta sesión de partida ya fue utilizada para guardar una puntuación.', 'MATCH_TOKEN_REPLAYED');
+      }
+      throw error;
+    });
     const row = rows[0];
     return {
       id: row.id,

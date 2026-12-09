@@ -266,6 +266,9 @@ describe('API HTTP', () => {
       .set('X-CSRF-Token', strictMe.body.csrfToken)
       .send({ kills: 5, durationMs: 30000, bonusPoints: 0, sector: 1, matchToken });
     expect(valid.status).toBe(201);
+    expect(valid.body.score).not.toHaveProperty('jti');
+    const strictMine = await strictAgent.get('/api/scores/mine');
+    expect(strictMine.body.scores[0]).not.toHaveProperty('jti');
 
     const replay = await strictAgent
       .post('/api/scores')

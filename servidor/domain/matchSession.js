@@ -4,7 +4,6 @@ import { badRequest, unauthorized } from '../utils/AppError.js';
 export const MATCH_DURATION_MAX_MS = 24 * 60 * 60 * 1000;
 const MATCH_TOKEN_TTL_MS = MATCH_DURATION_MAX_MS + 60 * 1000;
 const DURATION_SKEW_TOLERANCE_MS = 5000;
-const MAX_USED_TOKEN_CACHE = 5000;
 
 /**
  * Emite y valida tokens firmados (HMAC-SHA256) de sesión de partida de un solo uso.
@@ -14,18 +13,6 @@ export class MatchSessionManager {
   constructor({ sessionSecret = null, now = () => Date.now() } = {}) {
     this.sessionSecret = sessionSecret;
     this.now = now;
-    this.usedTokens = new Map();
-  }
-
-  _pruneExpired(nowMs) {
-    for (const [jti, expiresAt] of this.usedTokens.entries()) {
-      if (expiresAt <= nowMs) this.usedTokens.delete(jti);
-    }
-    while (this.usedTokens.size > MAX_USED_TOKEN_CACHE) {
-      const oldestKey = this.usedTokens.keys().next().value;
-      if (!oldestKey) break;
-      this.usedTokens.delete(oldestKey);
-    }
   }
 
   _sign(encodedPayload, secret) {
@@ -52,7 +39,8 @@ export class MatchSessionManager {
     };
   }
 
-  verifyAndConsume(actor, matchToken, { durationMs, isDaily, overrideSecret = null }) {
+  // El repositorio consume el identificador al guardar la puntuación de forma atómica.
+  verify(actor, matchToken, { durationMs, isDaily, overrideSecret = null }) {
     const secret = this.sessionSecret || overrideSecret;
     if (!secret || typeof matchToken !== 'string') {
       throw badRequest('El token de sesión de partida no es válido.', 'INVALID_MATCH_TOKEN');
@@ -91,10 +79,6 @@ export class MatchSessionManager {
       throw badRequest('La sesión de partida ha caducado; inicia una nueva partida.', 'MATCH_TOKEN_EXPIRED');
     }
 
-    this._pruneExpired(nowMs);
-    if (this.usedTokens.has(payload.jti)) {
-      throw badRequest('Esta sesión de partida ya fue utilizada para guardar una puntuación.', 'MATCH_TOKEN_REPLAYED');
-    }
     if (Boolean(payload.isDaily) !== Boolean(isDaily)) {
       throw badRequest('El modo de partida no coincide con la sesión iniciada.', 'MATCH_MODE_MISMATCH');
     }
@@ -104,6 +88,6 @@ export class MatchSessionManager {
       throw badRequest('La duración declarada supera el tiempo real transcurrido desde el inicio de la partida.', 'IMPLAUSIBLE_SCORE');
     }
 
-    this.usedTokens.set(payload.jti, payload.startedAt + MATCH_TOKEN_TTL_MS);
+    return payload.jti;
   }
 }
