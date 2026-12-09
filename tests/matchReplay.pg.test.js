@@ -4,12 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { ScoreRepositoryPg } from '../servidor/repositories/scoreRepository.pg.js';
 import { ScoreService } from '../servidor/services/scoreService.js';
+import { initPostgres } from '../servidor/config/database.js';
+import { postgresTestConnection } from './helpers/postgresTestConfig.js';
 
 // En CI es obligatoria; en local la integración es opt-in y usa un esquema aislado.
-const connectionString = process.env.TEST_DATABASE_URL;
-if (process.env.CI && !connectionString) {
-  throw new Error('TEST_DATABASE_URL es obligatoria en CI para ejecutar la integración PostgreSQL.');
-}
+const connectionString = postgresTestConnection();
 const actor = { id: 'replay-player' };
 const options = {
   sessionSecret: 'isolated-postgres-match-replay-secret',
@@ -50,8 +49,15 @@ describe.skipIf(!connectionString)('Identificador de partida con PostgreSQL real
       INSERT INTO scores (id, user_id, kills, points, duration_ms)
         VALUES ('legacy-1', 'replay-player', 1, 100, 1000), ('legacy-2', 'replay-player', 2, 200, 1000);
     `);
-    await pool.query(schema);
-    await pool.query(schema);
+    await pool.end();
+    pool = null;
+    class ScopedPool extends pg.Pool {
+      constructor(config) {
+        super({ ...config, options: '-c search_path=' + schemaName });
+      }
+    }
+    pool = await initPostgres({ connectionString, pgSsl: 'disable', PoolClass: ScopedPool, maxAttempts: 1 });
+    await pool.query(schema); // Segunda aplicación: también debe ser idempotente.
   });
 
   afterAll(async () => {
@@ -70,6 +76,11 @@ describe.skipIf(!connectionString)('Identificador de partida con PostgreSQL real
   it('migra sin perder históricos y permite varios identificadores NULL', async () => {
     const { rows } = await pool.query("SELECT id, jti FROM scores WHERE id LIKE 'legacy-%' ORDER BY id");
     expect(rows).toEqual([{ id: 'legacy-1', jti: null }, { id: 'legacy-2', jti: null }]);
+    const index = await pool.query(
+      'SELECT indisvalid, indisunique FROM pg_index WHERE indexrelid = $1::regclass',
+      [schemaName + '.scores_jti_unique']
+    );
+    expect(index.rows).toEqual([{ indisvalid: true, indisunique: true }]);
     const old = await repository.create({ ...payload, userId: actor.id, points: 100 });
     expect(old.points).toBe(100);
     expect(old).not.toHaveProperty('jti');
@@ -97,13 +108,16 @@ describe.skipIf(!connectionString)('Identificador de partida con PostgreSQL real
     try {
       const other = new ScoreService(new ScoreRepositoryPg(otherPool), options);
       const results = await Promise.allSettled([
-        service.submit(actor, { ...payload, matchToken }),
-        other.submit(actor, { ...payload, matchToken })
+        service.submit(actor, { ...payload, matchToken, nickname: 'FirstPlayer' }),
+        other.submit(actor, { ...payload, matchToken, nickname: 'SecondPlayer' })
       ]);
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       expect(results.find((r) => r.status === 'rejected')?.reason).toMatchObject({
         status: 400, code: 'MATCH_TOKEN_REPLAYED'
       });
+      const accepted = results.find((r) => r.status === 'fulfilled').value;
+      expect((await pool.query('SELECT nickname FROM users WHERE id = $1', [actor.id])).rows[0].nickname)
+        .toBe(accepted.nickname);
       const jti = JSON.parse(Buffer.from(matchToken.split('.')[0], 'base64url')).jti;
       const { rows } = await pool.query('SELECT count(*)::int AS count FROM scores WHERE jti = $1', [jti]);
       expect(rows[0].count).toBe(1);
@@ -124,15 +138,69 @@ describe.skipIf(!connectionString)('Identificador de partida con PostgreSQL real
   it('un INSERT rechazado no consume el identificador ni convierte otros errores en replay', async () => {
     const { matchToken } = service.issueMatchSession(actor);
     const jti = JSON.parse(Buffer.from(matchToken.split('.')[0], 'base64url')).jti;
+    const originalNickname = (await pool.query('SELECT nickname FROM users WHERE id = $1', [actor.id])).rows[0].nickname;
     await pool.query('ALTER TABLE scores ADD CONSTRAINT replay_test_reject CHECK (points <> 100) NOT VALID');
     try {
-      await expect(service.submit(actor, { ...payload, matchToken }))
+      await expect(service.submit(actor, { ...payload, matchToken, nickname: 'RejectedPlayer' }))
         .rejects.toMatchObject({ code: '23514', constraint: 'replay_test_reject' });
       const { rows } = await pool.query('SELECT count(*)::int AS count FROM scores WHERE jti = $1', [jti]);
       expect(rows[0].count).toBe(0);
+      expect((await pool.query('SELECT nickname FROM users WHERE id = $1', [actor.id])).rows[0].nickname)
+        .toBe(originalNickname);
     } finally {
       await pool.query('ALTER TABLE scores DROP CONSTRAINT replay_test_reject');
     }
     await expect(service.submit(actor, { ...payload, matchToken })).resolves.toMatchObject({ points: 100 });
+  });
+
+  it('rechaza un replay sin cambiar el nickname del usuario', async () => {
+    const { matchToken } = service.issueMatchSession(actor);
+    await service.submit(actor, { ...payload, matchToken, nickname: 'AcceptedPlayer' });
+    await expect(service.submit(actor, { ...payload, matchToken, nickname: 'RejectedPlayer' }))
+      .rejects.toMatchObject({ code: 'MATCH_TOKEN_REPLAYED' });
+    const { rows } = await pool.query('SELECT nickname FROM users WHERE id = $1', [actor.id]);
+    expect(rows[0].nickname).toBe('AcceptedPlayer');
+  });
+
+  it('revierte puntuación y jti si falla la actualización del nickname y permite reintentar', async () => {
+    const { matchToken } = service.issueMatchSession(actor);
+    const jti = JSON.parse(Buffer.from(matchToken.split('.')[0], 'base64url')).jti;
+    const originalNickname = (await pool.query('SELECT nickname FROM users WHERE id = $1', [actor.id])).rows[0].nickname;
+    await pool.query(`
+      CREATE FUNCTION reject_test_nickname() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.nickname = 'BlockedPlayer' THEN RAISE EXCEPTION 'fallo temporal de nickname'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER reject_test_nickname BEFORE UPDATE ON users
+        FOR EACH ROW EXECUTE FUNCTION reject_test_nickname();
+    `);
+    try {
+      await expect(service.submit(actor, { ...payload, matchToken, nickname: 'BlockedPlayer' }))
+        .rejects.toMatchObject({ code: 'P0001' });
+      expect((await pool.query('SELECT count(*)::int AS count FROM scores WHERE jti = $1', [jti])).rows[0].count).toBe(0);
+      expect((await pool.query('SELECT nickname FROM users WHERE id = $1', [actor.id])).rows[0].nickname).toBe(originalNickname);
+    } finally {
+      await pool.query('DROP TRIGGER reject_test_nickname ON users; DROP FUNCTION reject_test_nickname()');
+    }
+    await expect(service.submit(actor, { ...payload, matchToken, nickname: 'RecoveredPlayer' }))
+      .resolves.toMatchObject({ nickname: 'RecoveredPlayer' });
+    expect((await pool.query('SELECT count(*)::int AS count FROM scores WHERE jti = $1', [jti])).rows[0].count).toBe(1);
+  });
+
+  it('la rotación del secreto en el corte rechaza un token antiguo ya usado por una versión sin jti', async () => {
+    const { matchToken } = service.issueMatchSession(actor);
+    // Simula la escritura antigua: la puntuación no conserva el identificador.
+    const legacy = await repository.create({ ...payload, userId: actor.id, points: 100 });
+    const rotated = new ScoreService(repository, { ...options, sessionSecret: 'new-isolated-deployment-secret' });
+    const before = (await pool.query('SELECT count(*)::int AS count FROM scores')).rows[0].count;
+    await expect(rotated.submit(actor, { ...payload, matchToken }))
+      .rejects.toMatchObject({ code: 'INVALID_MATCH_TOKEN' });
+    expect((await pool.query('SELECT count(*)::int AS count FROM scores')).rows[0].count).toBe(before);
+    expect((await pool.query('SELECT jti FROM scores WHERE id = $1', [legacy.id])).rows[0].jti).toBeNull();
+    const fresh = rotated.issueMatchSession(actor).matchToken;
+    await rotated.submit(actor, { ...payload, matchToken: fresh });
+    await expect(rotated.submit(actor, { ...payload, matchToken: fresh }))
+      .rejects.toMatchObject({ code: 'MATCH_TOKEN_REPLAYED' });
   });
 });

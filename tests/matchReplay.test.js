@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScoreRepositoryMemory } from '../servidor/repositories/scoreRepository.memory.js';
 import { ScoreService } from '../servidor/services/scoreService.js';
+import { UserRepositoryMemory } from '../servidor/repositories/userRepository.memory.js';
 
 const actor = { id: 'replay-player' };
 const options = {
@@ -95,5 +96,52 @@ describe('Persistencia del identificador de partida en memoria', () => {
       .rejects.toMatchObject({ code: 'IMPLAUSIBLE_SCORE' });
     expect(repository.scores).toHaveLength(0);
     await expect(service.submit(actor, { ...payload, matchToken })).resolves.toMatchObject({ points: 100 });
+  });
+});
+
+describe('Nickname y guardado de puntuaciones en memoria', () => {
+  let users;
+  let repository;
+  let service;
+
+  beforeEach(async () => {
+    users = new UserRepositoryMemory();
+    await users.create({ id: actor.id, email: 'replay@test.invalid', passwordHash: 'unused', nickname: 'OriginalPlayer' });
+    repository = new ScoreRepositoryMemory(users);
+    service = new ScoreService(repository, options);
+  });
+
+  it('un replay rechazado no cambia el nickname aceptado', async () => {
+    const { matchToken } = service.issueMatchSession(actor);
+    await service.submit(actor, { ...payload, matchToken, nickname: 'AcceptedPlayer' });
+    await expect(service.submit(actor, { ...payload, matchToken, nickname: 'RejectedPlayer' }))
+      .rejects.toMatchObject({ code: 'MATCH_TOKEN_REPLAYED' });
+    expect((await users.findById(actor.id)).nickname).toBe('AcceptedPlayer');
+    expect(repository.scores).toHaveLength(1);
+  });
+
+  it('dos reenvíos concurrentes solo aplican el nickname de la puntuación aceptada', async () => {
+    const { matchToken } = service.issueMatchSession(actor);
+    const other = new ScoreService(repository, options);
+    const results = await Promise.allSettled([
+      service.submit(actor, { ...payload, matchToken, nickname: 'FirstPlayer' }),
+      other.submit(actor, { ...payload, matchToken, nickname: 'SecondPlayer' })
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((result) => result.status === 'rejected').reason.code).toBe('MATCH_TOKEN_REPLAYED');
+    const accepted = results.find((result) => result.status === 'fulfilled').value;
+    expect((await users.findById(actor.id)).nickname).toBe(accepted.nickname);
+    expect(repository.scores).toHaveLength(1);
+  });
+
+  it('si falla la actualización del usuario no guarda puntuación y admite reintento', async () => {
+    const { matchToken } = service.issueMatchSession(actor);
+    vi.spyOn(users, 'update').mockRejectedValueOnce(new Error('fallo temporal de usuario'));
+    await expect(service.submit(actor, { ...payload, matchToken, nickname: 'AcceptedPlayer' }))
+      .rejects.toThrow('fallo temporal de usuario');
+    expect(repository.scores).toHaveLength(0);
+    expect((await users.findById(actor.id)).nickname).toBe('OriginalPlayer');
+    await expect(service.submit(actor, { ...payload, matchToken, nickname: 'AcceptedPlayer' }))
+      .resolves.toMatchObject({ nickname: 'AcceptedPlayer' });
   });
 });

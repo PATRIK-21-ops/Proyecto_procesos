@@ -8,21 +8,25 @@ export class ScoreRepositoryMemory {
   constructor(userRepository) {
     this.userRepository = userRepository;
     this.scores = [];
+    this.pendingCreate = Promise.resolve();
   }
 
-  async create({ userId, kills, points, durationMs, nickname, sector = 1, isDaily = false, jti = null }) {
+  create(input) {
+    // Serializa también los awaits del usuario: un replay no puede cambiar su nickname.
+    const result = this.pendingCreate.then(() => this.#createScore(input));
+    this.pendingCreate = result.catch(() => {});
+    return result;
+  }
+
+  async #createScore({ userId, kills, points, durationMs, nickname, sector = 1, isDaily = false, jti = null }) {
+    if (jti !== null && this.scores.some((score) => score.jti === jti)) {
+      throw badRequest('Esta sesión de partida ya fue utilizada para guardar una puntuación.', 'MATCH_TOKEN_REPLAYED');
+    }
     const user = await this.userRepository.findById(userId);
     const resolvedNickname = (typeof nickname === 'string' && nickname.trim())
       ? nickname.trim()
       : (user?.nickname || generateRandomNickname());
-    if (user && (nickname || !user.nickname)) {
-      await this.userRepository.update(userId, { nickname: resolvedNickname });
-    }
     const safeSector = Math.max(1, Math.min(10, Number.parseInt(sector, 10) || 1));
-    // Sin awaits entre la comprobación y la inserción: un solo envío puede guardar este jti.
-    if (jti !== null && this.scores.some((score) => score.jti === jti)) {
-      throw badRequest('Esta sesión de partida ya fue utilizada para guardar una puntuación.', 'MATCH_TOKEN_REPLAYED');
-    }
     const score = {
       id: randomUUID(),
       userId,
@@ -34,6 +38,9 @@ export class ScoreRepositoryMemory {
       isDaily: Boolean(isDaily),
       createdAt: new Date().toISOString()
     };
+    if (user && (nickname || !user.nickname)) {
+      await this.userRepository.update(userId, { nickname: resolvedNickname });
+    }
     this.scores.push({ ...score, jti });
     return { ...score };
   }

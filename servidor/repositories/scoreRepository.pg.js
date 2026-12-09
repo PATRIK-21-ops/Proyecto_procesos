@@ -9,29 +9,35 @@ export class ScoreRepositoryPg {
 
   async create({ userId, kills, points, durationMs, nickname, sector = 1, isDaily = false, jti = null }) {
     const id = randomUUID();
-    let finalNickname = typeof nickname === 'string' && nickname.trim() ? nickname.trim() : null;
-    if (finalNickname) {
-      await this.pool.query('UPDATE users SET nickname = $1 WHERE id = $2', [finalNickname, userId]);
-    } else {
-      const userRes = await this.pool.query('SELECT nickname FROM users WHERE id = $1 LIMIT 1', [userId]);
-      finalNickname = userRes.rows[0]?.nickname?.trim() || generateRandomNickname();
-      if (!userRes.rows[0]?.nickname?.trim()) {
-        await this.pool.query('UPDATE users SET nickname = $1 WHERE id = $2', [finalNickname, userId]);
-      }
-    }
+    const suppliedNickname = typeof nickname === 'string' && nickname.trim() ? nickname.trim() : null;
     const safeSector = Math.max(1, Math.min(10, Number.parseInt(sector, 10) || 1));
-    const { rows } = await this.pool.query(
-      `INSERT INTO scores (id, user_id, kills, points, duration_ms, nickname, sector, is_daily, jti)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING id, user_id, kills, points, duration_ms, nickname, sector, is_daily, created_at`,
-      [id, userId, kills, points, durationMs, finalNickname, safeSector, Boolean(isDaily), jti]
-    ).catch((error) => {
+    const client = await this.pool.connect();
+    let row;
+    try {
+      await client.query('BEGIN');
+      const userRes = await client.query('SELECT nickname FROM users WHERE id = $1 FOR UPDATE', [userId]);
+      const storedNickname = userRes.rows[0]?.nickname?.trim();
+      const finalNickname = suppliedNickname || storedNickname || generateRandomNickname();
+      const { rows } = await client.query(
+        `INSERT INTO scores (id, user_id, kills, points, duration_ms, nickname, sector, is_daily, jti)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id, user_id, kills, points, duration_ms, nickname, sector, is_daily, created_at`,
+        [id, userId, kills, points, durationMs, finalNickname, safeSector, Boolean(isDaily), jti]
+      );
+      if (suppliedNickname || !storedNickname) {
+        await client.query('UPDATE users SET nickname = $1 WHERE id = $2', [finalNickname, userId]);
+      }
+      await client.query('COMMIT');
+      row = rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK');
       if (error.code === '23505' && error.constraint === 'scores_jti_unique') {
         throw badRequest('Esta sesión de partida ya fue utilizada para guardar una puntuación.', 'MATCH_TOKEN_REPLAYED');
       }
       throw error;
-    });
-    const row = rows[0];
+    } finally {
+      client.release();
+    }
     return {
       id: row.id,
       userId: row.user_id,
