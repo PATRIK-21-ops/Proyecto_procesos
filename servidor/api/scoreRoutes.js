@@ -3,8 +3,13 @@ import { requireAuth } from '../middleware/auth.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
+/**
+ * Rutas HTTP del recurso de puntuaciones y ranking.
+ * Todas las reglas de normalización, verosimilitud y cálculo residen en `ScoreService`.
+ */
 export function scoreRoutes({ userService, scoreService, sessionSecret = null, logger }) {
   const router = Router();
+
   router.get('/mine', requireAuth(userService), asyncHandler(async (req, res) => {
     const scores = await scoreService.mine({ id: req.currentUser.id, role: req.currentUser.role });
     res.json({ scores });
@@ -16,11 +21,8 @@ export function scoreRoutes({ userService, scoreService, sessionSecret = null, l
   }));
 
   router.get('/top', asyncHandler(async (req, res) => {
-    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit || '10', 10) || 10));
-    const period = ['day', 'week', 'all'].includes(req.query.period) ? req.query.period : 'all';
-    const dailyOnly = req.query.dailyOnly === 'true' || req.query.dailyOnly === '1';
     const viewerUserId = req.session?.userId || null;
-    const summary = await scoreService.rankingSummary({ limit, period, dailyOnly, viewerUserId });
+    const summary = await scoreService.rankingSummary({ ...req.query, viewerUserId });
     res.json(summary);
   }));
 
@@ -50,5 +52,6 @@ export function scoreRoutes({ userService, scoreService, sessionSecret = null, l
     logger.info({ event: 'score.submitted', userId: req.currentUser.id, kills: score.kills, points: score.points }, 'Puntuación guardada');
     res.status(201).json({ score });
   }));
+
   return router;
 }

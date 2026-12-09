@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { crearAleatorio, mezclarSemilla } from '../public/js/game/rng.js';
+import { crearAleatorio, mezclarSemilla } from '../cliente/js/game/rng.js';
 
 describe('Generador con semilla (rng.js)', () => {
   it('con la misma semilla da la misma secuencia', () => {
@@ -60,7 +60,7 @@ describe('Sectores con semilla (desafío diario)', () => {
 
   beforeAll(async () => {
     crearCanvas = prepararNavegadorFalso();
-    ({ HellfallGame } = await import('../public/js/game/game.js'));
+    ({ HellfallGame } = await import('../cliente/js/game/game.js'));
   });
 
   const partida = (seed) => {

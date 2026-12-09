@@ -663,7 +663,7 @@
         <label for="login-email">CORREO ELECTRÓNICO</label><input id="login-email" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="marine@sector.net">
         <label for="login-password">CONTRASEÑA</label><input id="login-password" name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="••••••••">
         <button class="button button-primary button-wide" type="submit">ENTRAR AL SISTEMA</button>
-        <a class="button button-secondary button-wide" href="/api/auth/google" id="google-login-button" style="margin-top: 0.75rem; text-align: center; text-decoration: none; display: inline-block;">CONTINUAR CON GOOGLE</a>
+        <a class="button button-secondary button-wide" href="#oauth-google" data-oauth="google" id="google-login-button" style="margin-top: 0.75rem; text-align: center; text-decoration: none; display: inline-block;">CONTINUAR CON GOOGLE</a>
         <p class="form-foot">¿No tienes cuenta? <button type="button" class="text-button" data-view="register">Regístrate</button></p>
       </form>
     </section>
@@ -681,7 +681,7 @@
         <!-- AVISO DE CORREO PENDIENTE -->
         <div id="register-alert" style="display: none; margin-top: 15px; padding: 10px; background-color: #121f12; border: 1px solid #4ade80; color: #4ade80; font-family: monospace; text-align: center; font-size: 0.85rem;"></div>
 
-        <a class="button button-secondary button-wide" href="/api/auth/google" style="margin-top: 0.75rem; text-align: center; text-decoration: none; display: inline-block;">REGISTRARSE CON GOOGLE</a>
+        <a class="button button-secondary button-wide" href="#oauth-google" data-oauth="google" style="margin-top: 0.75rem; text-align: center; text-decoration: none; display: inline-block;">REGISTRARSE CON GOOGLE</a>
         <p class="form-foot">¿Ya tienes cuenta? <button type="button" class="text-button" data-view="login">Inicia sesión</button></p>
         <p class="small-note">Puedes crear una cuenta local o acceder directamente con tu cuenta de Google mediante OAuth 2.0.</p>
       </form>

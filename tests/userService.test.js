@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.js';
-import { UserService } from '../src/services/userService.js';
+import { UserRepositoryMemory } from '../servidor/repositories/userRepository.memory.js';
+import { UserService } from '../servidor/services/userService.js';
 
 const ADMIN_EMAIL = 'admin@test.local';
 const ADMIN_PASSWORD = 'admin-password-test-123';

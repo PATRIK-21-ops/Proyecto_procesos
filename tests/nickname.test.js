@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import pino from 'pino';
-import { createApp } from '../src/app.js';
-import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.js';
-import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
-import { UserService } from '../src/services/userService.js';
-import { ScoreService } from '../src/services/scoreService.js';
+import { createApp } from '../servidor/app.js';
+import { UserRepositoryMemory } from '../servidor/repositories/userRepository.memory.js';
+import { ScoreRepositoryMemory } from '../servidor/repositories/scoreRepository.memory.js';
+import { UserService } from '../servidor/services/userService.js';
+import { ScoreService } from '../servidor/services/scoreService.js';
 
 // El nickname identifica al jugador en el ranking público: no pueden compartirlo dos cuentas.
 const PASSWORD = 'marine-password-123';

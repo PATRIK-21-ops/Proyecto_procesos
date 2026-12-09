@@ -165,7 +165,7 @@ describe('Inicio directo sin comandos y pausa/pantalla completa (ESC vs F)', () 
 
   beforeEach(async () => {
     env = createMockEnvironment();
-    ({ HellfallGame } = await import('../public/js/game/game.js'));
+    ({ HellfallGame } = await import('../cliente/js/game/game.js'));
   });
 
   it('no dibuja los comandos al crear el juego ni al darle a iniciar', () => {
