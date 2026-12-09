@@ -1,4 +1,4 @@
-name: CI
+name: Integración Continua (CI)
 
 on:
   pull_request:
@@ -15,7 +15,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: 'npm'
       - name: Instalar dependencias
-        run: npm install
-      - name: Ejecutar pruebas automatizadas
-        run: npm test
+        run: npm ci
+      - name: Comprobar sintaxis y ejecutar pruebas automatizadas
+        run: npm run check

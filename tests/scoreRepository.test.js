@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.js';
-import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
-import { ScoreRepositoryPg } from '../src/repositories/scoreRepository.pg.js';
-import { UserService } from '../src/services/userService.js';
+import { UserRepositoryMemory } from '../servidor/repositories/userRepository.memory.js';
+import { ScoreRepositoryMemory } from '../servidor/repositories/scoreRepository.memory.js';
+import { ScoreRepositoryPg } from '../servidor/repositories/scoreRepository.pg.js';
+import { UserService } from '../servidor/services/userService.js';
 
 describe('ScoreRepository tie-breakers y consistencia de fila en top()', () => {
   it('ScoreRepositoryMemory ordena B antes que A usando solo los datos de la mejor partida de cada jugador', async () => {

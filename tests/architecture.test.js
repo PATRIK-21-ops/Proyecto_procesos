@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { readdir, readFile } from 'node:fs/promises';
+import { access, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.js';
-import { UserRepositoryPg } from '../src/repositories/userRepository.pg.js';
-import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
-import { ScoreRepositoryPg } from '../src/repositories/scoreRepository.pg.js';
-import { OAuthService } from '../src/services/oauthService.js';
-import { normalizeRankingQuery } from '../src/domain/scoreRules.js';
+import { UserRepositoryMemory } from '../servidor/repositories/userRepository.memory.js';
+import { UserRepositoryPg } from '../servidor/repositories/userRepository.pg.js';
+import { ScoreRepositoryMemory } from '../servidor/repositories/scoreRepository.memory.js';
+import { ScoreRepositoryPg } from '../servidor/repositories/scoreRepository.pg.js';
+import { OAuthService } from '../servidor/services/oauthService.js';
+import { normalizeRankingQuery } from '../servidor/domain/scoreRules.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -22,22 +22,40 @@ async function listFiles(dir) {
 }
 
 describe('Invariantes de arquitectura por capas y separación cliente-servidor', () => {
-  it('el frontend visual y el motor del juego no contienen fetch ni rutas /api/ fuera de apiClient.js', async () => {
-    const publicFiles = await listFiles(path.join(ROOT, 'public'));
-    const checkedExtensions = new Set(['.html', '.js']);
-    const apiClientPath = path.join(ROOT, 'public', 'js', 'api', 'apiClient.js');
+  it('mantiene directorios raíz diferenciados cliente/ y servidor/ con esquema SQL dentro de servidor/sql/', async () => {
+    await expect(access(path.join(ROOT, 'cliente', 'index.html'))).resolves.toBeUndefined();
+    await expect(access(path.join(ROOT, 'servidor', 'server.js'))).resolves.toBeUndefined();
+    await expect(access(path.join(ROOT, 'servidor', 'app.js'))).resolves.toBeUndefined();
+    await expect(access(path.join(ROOT, 'servidor', 'sql', 'schema.sql'))).resolves.toBeUndefined();
+  });
 
-    for (const filePath of publicFiles) {
-      if (!checkedExtensions.has(path.extname(filePath)) || filePath === apiClientPath) continue;
+  it('cliente/ no importa código de servidor/ ni contiene fetch o rutas /api/ fuera de apiClient.js', async () => {
+    const clienteFiles = await listFiles(path.join(ROOT, 'cliente'));
+    const checkedExtensions = new Set(['.html', '.js']);
+    const apiClientPath = path.join(ROOT, 'cliente', 'js', 'api', 'apiClient.js');
+
+    for (const filePath of clienteFiles) {
+      if (!checkedExtensions.has(path.extname(filePath))) continue;
       const content = await readFile(filePath, 'utf8');
+      expect(content, `${path.relative(ROOT, filePath)} no debe importar desde servidor/`).not.toMatch(/from\s+['"][^'"]*servidor\//);
+      if (filePath === apiClientPath) continue;
       expect(content, `${path.relative(ROOT, filePath)} no debe usar fetch()`).not.toMatch(/\bfetch\s*\(/);
       expect(content, `${path.relative(ROOT, filePath)} no debe importar axios/WebSocket/io`).not.toMatch(/\b(axios|WebSocket|io)\s*\(/);
       expect(content, `${path.relative(ROOT, filePath)} no debe contener URLs '/api/'`).not.toMatch(/['"`]\/api\//);
     }
   });
 
-  it('las rutas en src/api no importan repositorios/PostgreSQL ni ejecutan fetch externo directo', async () => {
-    const apiFiles = await listFiles(path.join(ROOT, 'src', 'api'));
+  it('servidor/ no importa módulos JS de cliente/', async () => {
+    const servidorFiles = await listFiles(path.join(ROOT, 'servidor'));
+    for (const filePath of servidorFiles) {
+      if (path.extname(filePath) !== '.js') continue;
+      const content = await readFile(filePath, 'utf8');
+      expect(content, `${path.relative(ROOT, filePath)} no debe importar código de cliente/`).not.toMatch(/from\s+['"][^'"]*cliente\//);
+    }
+  });
+
+  it('las rutas en servidor/api no importan repositorios/PostgreSQL ni ejecutan fetch externo directo', async () => {
+    const apiFiles = await listFiles(path.join(ROOT, 'servidor', 'api'));
     for (const filePath of apiFiles) {
       const content = await readFile(filePath, 'utf8');
       expect(content, `${path.basename(filePath)} no debe consultar pg ni repositorios`).not.toMatch(/repositories\/|\.pool\.query|\bfrom\s+['"]pg['"]/);
@@ -45,9 +63,9 @@ describe('Invariantes de arquitectura por capas y separación cliente-servidor',
     }
   });
 
-  it('la capa de lógica (src/services y src/domain) no depende de Express ni del driver pg', async () => {
-    const serviceFiles = await listFiles(path.join(ROOT, 'src', 'services'));
-    const domainFiles = await listFiles(path.join(ROOT, 'src', 'domain'));
+  it('la capa de lógica (servidor/services y servidor/domain) no depende de Express ni del driver pg', async () => {
+    const serviceFiles = await listFiles(path.join(ROOT, 'servidor', 'services'));
+    const domainFiles = await listFiles(path.join(ROOT, 'servidor', 'domain'));
     for (const filePath of [...serviceFiles, ...domainFiles]) {
       const content = await readFile(filePath, 'utf8');
       expect(content, `${path.relative(ROOT, filePath)} no debe depender de express`).not.toMatch(/from\s+['"]express['"]/);
@@ -66,7 +84,8 @@ describe('Invariantes de arquitectura por capas y separación cliente-servidor',
     expect(normalizeRankingQuery({ limit: '0', period: 'unknown', dailyOnly: '0' })).toEqual({ limit: 10, period: 'all', dailyOnly: false });
   });
 
-  it('OAuthService encapsula la construcción de URL y el intercambio de código Google fuera de authRoutes', async () => {
+  it('OAuthService construye URL con state anti-CSRF y rechaza correos no verificados', async () => {
+    let verifiedFlag = true;
     const oauth = new OAuthService({
       getConfig: () => ({
         clientId: 'cid-123',
@@ -77,14 +96,14 @@ describe('Invariantes de arquitectura por capas y separación cliente-servidor',
         if (String(url).includes('oauth2.googleapis.com/token')) {
           return { ok: true, json: async () => ({ access_token: 'tok-abc' }) };
         }
-        return { ok: true, json: async () => ({ email: 'slayer-oauth@test.local' }) };
+        return { ok: true, json: async () => ({ email: 'slayer-oauth@test.local', email_verified: verifiedFlag }) };
       }
     });
 
-    expect(oauth.buildGoogleAuthorizationUrl()).toEqual({
-      configured: true,
-      url: expect.stringContaining('accounts.google.com/o/oauth2/v2/auth')
-    });
+    const auth = oauth.buildGoogleAuthorizationUrl({ state: 'csrf-state-123' });
+    expect(auth.configured).toBe(true);
+    expect(auth.url).toContain('accounts.google.com/o/oauth2/v2/auth');
+    expect(auth.url).toContain('state=csrf-state-123');
 
     let resolvedEmail = null;
     const fakeUserService = {
@@ -96,5 +115,9 @@ describe('Invariantes de arquitectura por capas y separación cliente-servidor',
     const user = await oauth.authenticateWithGoogleCode('code-xyz', fakeUserService);
     expect(resolvedEmail).toBe('slayer-oauth@test.local');
     expect(user.id).toBe('u-oauth');
+
+    verifiedFlag = false;
+    await expect(oauth.authenticateWithGoogleCode('code-xyz', fakeUserService))
+      .rejects.toMatchObject({ status: 403, code: 'OAUTH_EMAIL_UNVERIFIED' });
   });
 });

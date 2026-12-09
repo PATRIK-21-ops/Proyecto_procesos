@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.js';
-import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
-import { UserService } from '../src/services/userService.js';
-import { ScoreService, formatPublicAlias } from '../src/services/scoreService.js';
-import { ChallengeService } from '../src/services/challengeService.js';
-import { loadConfig } from '../src/config/env.js';
+import { UserRepositoryMemory } from '../servidor/repositories/userRepository.memory.js';
+import { ScoreRepositoryMemory } from '../servidor/repositories/scoreRepository.memory.js';
+import { UserService } from '../servidor/services/userService.js';
+import { ScoreService, formatPublicAlias } from '../servidor/services/scoreService.js';
+import { ChallengeService } from '../servidor/services/challengeService.js';
+import { loadConfig } from '../servidor/config/env.js';
 
 let userService;
 let scoreService;

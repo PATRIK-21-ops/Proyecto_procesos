@@ -15,7 +15,7 @@ export { computePlayStreaks, formatPublicAlias };
 
 /**
  * Servicio de aplicación para puntuaciones, ranking comunitario y progresión personal.
- * Coordina las reglas de dominio (`src/domain/*`), sesiones de partida y el desafío diario
+ * Coordina las reglas de dominio (`servidor/domain/*`), sesiones de partida y el desafío diario
  * sobre cualquier repositorio de puntuaciones compatible (memoria o PostgreSQL).
  */
 export class ScoreService {

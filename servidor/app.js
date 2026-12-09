@@ -8,11 +8,12 @@ import { userRoutes } from './api/userRoutes.js';
 import { scoreRoutes } from './api/scoreRoutes.js';
 import { challengeRoutes } from './api/challengeRoutes.js';
 import { probeRoutes } from './api/probeRoutes.js';
+import { requestLogger } from './middleware/requestLogger.js';
 import { ChallengeService } from './services/challengeService.js';
 import { AppError } from './utils/AppError.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const publicDir = path.resolve(__dirname, '../public');
+const clienteDir = path.resolve(__dirname, '../cliente');
 
 /**
  * Compone la aplicación Express conectando middlewares transversales, capa API y archivos estáticos.
@@ -59,6 +60,7 @@ export function createApp({ userService, scoreService, challengeService, oauthSe
     }
   }));
 
+  app.use('/api', requestLogger(logger));
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', app: 'hellfall-pixel-siege' }));
 
   app.use('/api/prueba', probeRoutes({ userService }));
@@ -66,12 +68,12 @@ export function createApp({ userService, scoreService, challengeService, oauthSe
   app.use('/api/users', userRoutes({ userService, logger, cookieName }));
   app.use('/api/scores', scoreRoutes({ userService, scoreService, sessionSecret, logger }));
   app.use('/api/challenge', challengeRoutes({ challengeService: desafio }));
-  app.use('/static', express.static(publicDir, { index: false, maxAge: production ? '1h' : 0 }));
-  app.use(express.static(publicDir, { index: 'index.html', maxAge: production ? '1h' : 0 }));
+  app.use('/static', express.static(clienteDir, { index: false, maxAge: production ? '1h' : 0 }));
+  app.use(express.static(clienteDir, { index: 'index.html', maxAge: production ? '1h' : 0 }));
 
   app.use('/api', (_req, _res, next) => next(new AppError(404, 'API_NOT_FOUND', 'La ruta de API no existe.')));
   app.use((req, res) => {
-    if (req.accepts('html')) return res.sendFile(path.join(publicDir, 'index.html'));
+    if (req.accepts('html')) return res.sendFile(path.join(clienteDir, 'index.html'));
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No se ha encontrado el recurso.' } });
   });
 

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { csrfProtection, issueCsrfToken } from '../middleware/csrf.js';
 import { requireAuth } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -33,9 +33,17 @@ async function startAuthenticatedSession(req, userId) {
   return req.session.csrfToken;
 }
 
+function sameState(expected, received) {
+  if (typeof expected !== 'string' || typeof received !== 'string' || !expected || !received) return false;
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(received, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 const OAUTH_ERROR_REDIRECTS = {
   OAUTH_TOKEN_FAILED: 'oauth_token_failed',
   OAUTH_PROFILE_FAILED: 'oauth_profile_failed',
+  OAUTH_EMAIL_UNVERIFIED: 'oauth_email_unverified',
   ACCOUNT_NOT_ACTIVE: 'oauth_account_inactive'
 };
 
@@ -98,20 +106,32 @@ export function authRoutes({ userService, oauthService = null, logger, cookieNam
     res.json({ user: publicUser(user), csrfToken });
   }));
 
-  router.get('/google', (_req, res) => {
-    const auth = oauth.buildGoogleAuthorizationUrl();
+  router.get('/google', asyncHandler(async (req, res) => {
+    const state = randomBytes(24).toString('hex');
+    const auth = oauth.buildGoogleAuthorizationUrl({ state });
     if (!auth.configured) {
       logger.warn({ event: 'auth.oauth.misconfigured' }, 'OAuth de Google no configurado');
       return res.redirect('/?error=oauth_not_configured');
     }
+    if (req.session) {
+      req.session.oauthState = state;
+      await saveSession(req);
+    }
     return res.redirect(auth.url);
-  });
+  }));
 
   router.get('/google/callback', asyncHandler(async (req, res) => {
-    const { code, error } = req.query;
+    const { code, error, state } = req.query;
+    const expectedState = req.session?.oauthState;
+    if (req.session) delete req.session.oauthState;
+
     if (error || !code) {
       logger.warn({ event: 'auth.oauth.cancelled', error }, 'Inicio de sesión con Google cancelado');
       return res.redirect('/?error=oauth_cancelled');
+    }
+    if (!sameState(expectedState, typeof state === 'string' ? state : '')) {
+      logger.warn({ event: 'auth.oauth.invalid_state' }, 'Parámetro state OAuth inválido o ausente');
+      return res.redirect('/?error=oauth_invalid_state');
     }
     try {
       const user = await oauth.authenticateWithGoogleCode(code, userService);

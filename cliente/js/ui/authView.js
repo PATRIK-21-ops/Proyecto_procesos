@@ -24,6 +24,8 @@ export function handleAuthUrlFeedback() {
   const errorMessages = {
     oauth_not_configured: 'El inicio de sesión con Google no está configurado en el servidor.',
     oauth_cancelled: 'Has cancelado el inicio de sesión con Google.',
+    oauth_invalid_state: 'La verificación de seguridad de Google OAuth ha caducado. Inténtalo de nuevo.',
+    oauth_email_unverified: 'Tu cuenta de Google debe tener el correo verificado para iniciar sesión.',
     oauth_token_failed: 'No se pudo verificar la credencial con Google. Inténtalo de nuevo.',
     oauth_profile_failed: 'No se pudo obtener tu perfil desde Google.',
     oauth_account_inactive: 'Tu cuenta está desactivada o ha sido eliminada.',

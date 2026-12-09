@@ -6,5 +6,8 @@ coverage/
 .DS_Store
 npm-debug.log*
 *.log
+*.sqlite
+*.sqlite3
+*.db
 .vscode/
 .idea/

@@ -19,7 +19,7 @@ export class OAuthService {
   }
 
   /** Construye la URL de autorización de Google si las credenciales OAuth están configuradas. */
-  buildGoogleAuthorizationUrl() {
+  buildGoogleAuthorizationUrl({ state } = {}) {
     const { clientId, redirectUri } = this.getConfig();
     if (!clientId || !redirectUri) {
       return { configured: false, url: null };
@@ -31,6 +31,9 @@ export class OAuthService {
       scope: 'openid email profile',
       prompt: 'select_account'
     });
+    if (typeof state === 'string' && state.length > 0) {
+      params.set('state', state);
+    }
     return {
       configured: true,
       url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
@@ -64,6 +67,9 @@ export class OAuthService {
       throw new AppError(502, 'OAUTH_PROFILE_FAILED', `Error al obtener perfil de Google (${profileResponse.status}).`);
     }
     const profile = await profileResponse.json();
+    if (profile.email_verified === false) {
+      throw new AppError(403, 'OAUTH_EMAIL_UNVERIFIED', 'La cuenta de Google no tiene el correo verificado.');
+    }
     return userService.loginWithGoogle({ email: profile.email });
   }
 }

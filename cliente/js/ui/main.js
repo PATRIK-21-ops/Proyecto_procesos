@@ -11,7 +11,7 @@ import { bindGameControls, pauseGameOnLeave, prepareGameView, startDailyChalleng
 import { drawSlayerPortraits } from './gameOverlayView.js';
 
 /**
- * Punto de entrada de la capa de presentación (`public/js/ui/main.js`).
+ * Punto de entrada de la capa de presentación (`cliente/js/ui/main.js`).
  * Coordina la sesión actual y enlaza las vistas modulares sin ejecutar `fetch` directo.
  */
 function setCurrentUser(user) {

@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { verificarDominioEmail } from '../src/services/userService.js';
+import { verificarDominioEmail } from '../servidor/services/userService.js';
 
 describe('Validación de dominios permitidos (variante3)', () => {
   const originalEnv = process.env.ALLOWED_DOMAINS;

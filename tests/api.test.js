@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import pino from 'pino';
-import { createApp } from '../src/app.js';
-import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.js';
-import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
-import { UserService } from '../src/services/userService.js';
-import { ScoreService } from '../src/services/scoreService.js';
-import { ChallengeService } from '../src/services/challengeService.js';
+import { createApp } from '../servidor/app.js';
+import { UserRepositoryMemory } from '../servidor/repositories/userRepository.memory.js';
+import { ScoreRepositoryMemory } from '../servidor/repositories/scoreRepository.memory.js';
+import { UserService } from '../servidor/services/userService.js';
+import { ScoreService } from '../servidor/services/scoreService.js';
+import { ChallengeService } from '../servidor/services/challengeService.js';
 
 let app, repo, userService, admin, user;
 const logger = pino({ level: 'silent' });
@@ -170,9 +170,15 @@ describe('API HTTP', () => {
   process.env.GOOGLE_CLIENT_ID = 'test-client-id';
   process.env.GOOGLE_CALLBACK_URL = 'http://localhost:8080/api/auth/google/callback';
 
-  const res = await request(app).get('/api/auth/google');
+  const oauthAgent = request.agent(app);
+  const res = await oauthAgent.get('/api/auth/google');
   expect(res.status).toBe(302);
   expect(res.headers.location).toContain('accounts.google.com/o/oauth2/v2/auth');
+  expect(res.headers.location).toContain('state=');
+
+  const invalidCallback = await oauthAgent.get('/api/auth/google/callback?code=fake-code&state=wrong-state');
+  expect(invalidCallback.status).toBe(302);
+  expect(invalidCallback.headers.location).toBe('/?error=oauth_invalid_state');
 });
 
   it('ordena GET /api/scores/top comparando la mejor partida de cada jugador y no el mínimo global de sus duraciones', async () => {

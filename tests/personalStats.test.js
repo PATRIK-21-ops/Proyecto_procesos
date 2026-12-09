@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import pino from 'pino';
-import { createApp } from '../src/app.js';
-import { UserRepositoryMemory } from '../src/repositories/userRepository.memory.js';
-import { ScoreRepositoryMemory } from '../src/repositories/scoreRepository.memory.js';
-import { UserService } from '../src/services/userService.js';
-import { ScoreService, computePlayStreaks } from '../src/services/scoreService.js';
-import { ChallengeService } from '../src/services/challengeService.js';
-import { ScoreRepositoryPg } from '../src/repositories/scoreRepository.pg.js';
+import { createApp } from '../servidor/app.js';
+import { UserRepositoryMemory } from '../servidor/repositories/userRepository.memory.js';
+import { ScoreRepositoryMemory } from '../servidor/repositories/scoreRepository.memory.js';
+import { UserService } from '../servidor/services/userService.js';
+import { ScoreService, computePlayStreaks } from '../servidor/services/scoreService.js';
+import { ChallengeService } from '../servidor/services/challengeService.js';
+import { ScoreRepositoryPg } from '../servidor/repositories/scoreRepository.pg.js';
 
 const CHALLENGE_SECRET = 'unit-test-challenge-secret';
 
@@ -294,7 +294,7 @@ describe('ScoreRepositoryPg.personalStats', () => {
 
   it('el esquema crea el índice (user_id, created_at DESC) para las partidas recientes', async () => {
     const { readFile } = await import('node:fs/promises');
-    const schema = await readFile(new URL('../sql/schema.sql', import.meta.url), 'utf8');
+    const schema = await readFile(new URL('../servidor/sql/schema.sql', import.meta.url), 'utf8');
     expect(schema).toMatch(/CREATE INDEX IF NOT EXISTS \w+ ON scores \(user_id, created_at DESC\)/);
   });
 });
