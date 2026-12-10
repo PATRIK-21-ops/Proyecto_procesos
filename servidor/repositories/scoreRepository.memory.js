@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { generateRandomNickname } from '../utils/nickname.js';
+import { badRequest } from '../utils/AppError.js';
 
 const MADRID_DATE_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' });
 
@@ -7,16 +8,24 @@ export class ScoreRepositoryMemory {
   constructor(userRepository) {
     this.userRepository = userRepository;
     this.scores = [];
+    this.pendingCreate = Promise.resolve();
   }
 
-  async create({ userId, kills, points, durationMs, nickname, sector = 1, isDaily = false }) {
+  create(input) {
+    // Serializa también los awaits del usuario: un replay no puede cambiar su nickname.
+    const result = this.pendingCreate.then(() => this.#createScore(input));
+    this.pendingCreate = result.catch(() => {});
+    return result;
+  }
+
+  async #createScore({ userId, kills, points, durationMs, nickname, sector = 1, isDaily = false, jti = null }) {
+    if (jti !== null && this.scores.some((score) => score.jti === jti)) {
+      throw badRequest('Esta sesión de partida ya fue utilizada para guardar una puntuación.', 'MATCH_TOKEN_REPLAYED');
+    }
     const user = await this.userRepository.findById(userId);
     const resolvedNickname = (typeof nickname === 'string' && nickname.trim())
       ? nickname.trim()
       : (user?.nickname || generateRandomNickname());
-    if (user && (nickname || !user.nickname)) {
-      await this.userRepository.update(userId, { nickname: resolvedNickname });
-    }
     const safeSector = Math.max(1, Math.min(10, Number.parseInt(sector, 10) || 1));
     const score = {
       id: randomUUID(),
@@ -29,7 +38,10 @@ export class ScoreRepositoryMemory {
       isDaily: Boolean(isDaily),
       createdAt: new Date().toISOString()
     };
-    this.scores.push(score);
+    if (user && (nickname || !user.nickname)) {
+      await this.userRepository.update(userId, { nickname: resolvedNickname });
+    }
+    this.scores.push({ ...score, jti });
     return { ...score };
   }
 
@@ -38,7 +50,7 @@ export class ScoreRepositoryMemory {
     if (!user || user.status === 'deleted') return [];
     return this.scores
       .filter((score) => score.userId === userId)
-      .map((score) => ({ ...score, nickname: score.nickname || user.nickname || 'Slayer', sector: score.sector || 1 }))
+      .map(({ jti, ...score }) => ({ ...score, nickname: score.nickname || user.nickname || 'Slayer', sector: score.sector || 1 }))
       .sort((a, b) => b.points - a.points || a.durationMs - b.durationMs);
   }
 

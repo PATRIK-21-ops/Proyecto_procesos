@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS scores (
 ALTER TABLE scores ADD COLUMN IF NOT EXISTS nickname VARCHAR(24);
 ALTER TABLE scores ADD COLUMN IF NOT EXISTS sector INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE scores ADD COLUMN IF NOT EXISTS is_daily BOOLEAN NOT NULL DEFAULT FALSE;
+-- Los históricos conservan jti NULL; cada partida firmada solo puede puntuar una vez.
+ALTER TABLE scores ADD COLUMN IF NOT EXISTS jti TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS scores_jti_unique ON scores (jti);
 CREATE INDEX IF NOT EXISTS scores_points_idx ON scores (points DESC, created_at ASC);
 CREATE INDEX IF NOT EXISTS scores_user_idx ON scores (user_id);
 -- Partidas recientes de un jugador (Mi Cuenta) sin ordenar todo su historial

@@ -65,17 +65,18 @@ export class ScoreService {
     if (this.requireMatchToken && !hasToken) {
       throw badRequest('Debes iniciar una partida desde el juego para registrar puntuación.', 'MATCH_TOKEN_REQUIRED');
     }
-    if (hasToken) {
-      this.matchSessions.verifyAndConsume(actor, matchToken, {
-        durationMs,
-        isDaily: Boolean(dailyChallenge || isDaily),
-        overrideSecret: options?.sessionSecret || null
-      });
-    }
+    const jti = hasToken
+      ? this.matchSessions.verify(actor, matchToken, {
+          durationMs,
+          isDaily: Boolean(dailyChallenge || isDaily),
+          overrideSecret: options?.sessionSecret || null
+        })
+      : null;
 
     const points = calculateScorePoints({ kills, bonusPoints });
     return this.scoreRepository.create({
       userId: actor.id,
+      jti,
       kills,
       points,
       durationMs,
