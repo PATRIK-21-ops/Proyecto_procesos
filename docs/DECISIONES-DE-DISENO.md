@@ -90,3 +90,13 @@ Este documento registra las principales decisiones técnicas tomadas durante los
 - **Consecuencias:**
   - *Se gana:* lectura inmediata de la frontera cliente-servidor desde la raíz, verificación automatizada contra importaciones cruzadas (`tests/architecture.test.js`) y contra fuga de secretos (`tests/security.test.js`), mayor tolerancia a fallos en arranque cloud y trazabilidad documental clara del Sprint 2.
   - *Se pierde:* actualización puntual de rutas en `package.json`, `Dockerfile`, tests y documentos respecto al PDF histórico `Sprint-2-HELLFALL.pdf` (documentado explícitamente en [sprint-2.md](./sprint-2.md)).
+
+## ADR-10 · Guardar una sola puntuación por partida y permitir reintentos del desafío
+
+**Origen.** En la [issue #22](https://github.com/PATRIK-21-ops/Proyecto_procesos/issues/22), Laura mostró que el servidor podía aceptar dos veces una partida si olvidaba su identificador al reiniciarse o al superar las 5.000 entradas de la caché. La [PR #29](https://github.com/PATRIK-21-ops/Proyecto_procesos/pull/29) se integró el 10 de diciembre de 2026.
+
+**Decisión.** El servidor guarda el identificador de partida (`jti`) junto con la puntuación. El [índice único de PostgreSQL](../servidor/sql/schema.sql) impide que dos envíos con el mismo identificador puntúen dos veces. El [repositorio](../servidor/repositories/scoreRepository.pg.js) guarda la puntuación y el cambio de apodo en la misma transacción. Si falla la escritura, el jugador puede reintentar el envío con el mismo token mientras siga vigente.
+
+**Alternativas.** Ampliar la caché dejaría el mismo problema al reiniciar. En la [discusión #25](https://github.com/PATRIK-21-ops/Proyecto_procesos/discussions/25) también se planteó limitar el desafío a un intento diario por cuenta. Se mantienen los reintentos porque cada partida nueva tiene su propio identificador y el ranking ya selecciona la mejor marca de cada jugador para el periodo elegido (ADR-02).
+
+**Comprobación y despliegue.** Las [pruebas con PostgreSQL](../tests/matchReplay.pg.test.js) cubren dos envíos simultáneos con apodos distintos. Solo se conserva una puntuación y el envío rechazado tampoco modifica el apodo. Las puntuaciones antiguas mantienen `jti` a `NULL`. El [procedimiento de primera migración](./procesos.md) requiere retirar las versiones antiguas y rotar el secreto de sesión antes de reabrir el acceso.
